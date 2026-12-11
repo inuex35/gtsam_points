@@ -11,6 +11,7 @@
 #include <gtsam_points/cuda/kernels/linearized_system.cuh>
 #include <gtsam_points/cuda/stream_temp_buffer_roundrobin.hpp>
 #include <gtsam_points/factors/integrated_vgicp_derivatives.cuh>
+#include <gtsam_points/factors/impl/calib_hessian_helper.hpp>
 
 namespace gtsam_points {
 
@@ -23,6 +24,8 @@ IntegratedVGICPFactorGPU::IntegratedVGICPFactorGPU(
   std::shared_ptr<TempBufferManager> temp_buffer)
 : gtsam_points::NonlinearFactorGPU(gtsam::KeyVector{target_key, source_key}),
   is_binary(true),
+  has_calib(false),
+  fixed_target_in_sensor_frame(true),
   fixed_target_pose(Eigen::Isometry3f::Identity()),
   target(std::dynamic_pointer_cast<const gtsam_points::GaussianVoxelMapGPU>(target)),
   source(source),
@@ -55,6 +58,8 @@ IntegratedVGICPFactorGPU::IntegratedVGICPFactorGPU(
   std::shared_ptr<TempBufferManager> temp_buffer)
 : gtsam_points::NonlinearFactorGPU(gtsam::KeyVector{source_key}),
   is_binary(false),
+  has_calib(false),
+  fixed_target_in_sensor_frame(true),
   fixed_target_pose(fixed_target_pose.matrix().cast<float>()),
   target(std::dynamic_pointer_cast<const GaussianVoxelMapGPU>(target)),
   source(source),
@@ -78,11 +83,87 @@ IntegratedVGICPFactorGPU::IntegratedVGICPFactorGPU(
   }
 }
 
+IntegratedVGICPFactorGPU::IntegratedVGICPFactorGPU(
+  gtsam::Key target_key,
+  gtsam::Key source_key,
+  gtsam::Key calib_key,
+  const GaussianVoxelMap::ConstPtr& target,
+  const PointCloud::ConstPtr& source,
+  CUstream_st* stream,
+  std::shared_ptr<TempBufferManager> temp_buffer)
+: gtsam_points::NonlinearFactorGPU(gtsam::KeyVector{target_key, source_key, calib_key}),
+  is_binary(true),
+  has_calib(true),
+  fixed_target_in_sensor_frame(true),
+  fixed_target_pose(Eigen::Isometry3f::Identity()),
+  target(std::dynamic_pointer_cast<const gtsam_points::GaussianVoxelMapGPU>(target)),
+  source(source),
+  derivatives(new IntegratedVGICPDerivatives(this->target, source, stream, temp_buffer)),
+  linearized(false),
+  linearization_point(Eigen::Isometry3f::Identity()) {
+  if (!source->points_gpu) {
+    std::cerr << "error: GPU source points have not been allocated!!" << std::endl;
+    abort();
+  }
+
+  if (!source->covs_gpu) {
+    std::cerr << "error: GPU source covs have not been allocated!!" << std::endl;
+    abort();
+  }
+
+  if (!this->target) {
+    std::cerr << "error: GPU target voxels have not been created!!" << std::endl;
+    abort();
+  }
+}
+
+IntegratedVGICPFactorGPU::IntegratedVGICPFactorGPU(
+  const gtsam::Pose3& fixed_target_pose,
+  gtsam::Key source_key,
+  gtsam::Key calib_key,
+  const GaussianVoxelMap::ConstPtr& target,
+  const PointCloud::ConstPtr& source,
+  bool fixed_target_in_sensor_frame,
+  CUstream_st* stream,
+  std::shared_ptr<TempBufferManager> temp_buffer)
+: gtsam_points::NonlinearFactorGPU(gtsam::KeyVector{source_key, calib_key}),
+  is_binary(false),
+  has_calib(true),
+  fixed_target_in_sensor_frame(fixed_target_in_sensor_frame),
+  fixed_target_pose(fixed_target_pose.matrix().cast<float>()),
+  target(std::dynamic_pointer_cast<const gtsam_points::GaussianVoxelMapGPU>(target)),
+  source(source),
+  derivatives(new IntegratedVGICPDerivatives(this->target, source, stream, temp_buffer)),
+  linearized(false),
+  linearization_point(Eigen::Isometry3f::Identity()) {
+  if (!source->points_gpu) {
+    std::cerr << "error: GPU source points have not been allocated!!" << std::endl;
+    abort();
+  }
+
+  if (!source->covs_gpu) {
+    std::cerr << "error: GPU source covs have not been allocated!!" << std::endl;
+    abort();
+  }
+
+  if (!this->target) {
+    std::cerr << "error: GPU target voxels have not been created!!" << std::endl;
+    abort();
+  }
+}
+
 IntegratedVGICPFactorGPU::~IntegratedVGICPFactorGPU() {}
 
 void IntegratedVGICPFactorGPU::print(const std::string& s, const gtsam::KeyFormatter& keyFormatter) const {
   std::cout << s << "IntegratedVGICPFactorGPU";
-  if (is_binary) {
+  if (has_calib) {
+    if (is_binary) {
+      std::cout << "(" << keyFormatter(this->keys()[0]) << ", " << keyFormatter(this->keys()[1]) << ", " << keyFormatter(this->keys()[2]) << ")"
+                << std::endl;
+    } else {
+      std::cout << "(fixed, " << keyFormatter(this->keys()[0]) << ", " << keyFormatter(this->keys()[1]) << ")" << std::endl;
+    }
+  } else if (is_binary) {
     std::cout << "(" << keyFormatter(this->keys()[0]) << ", " << keyFormatter(this->keys()[1]) << ")" << std::endl;
   } else {
     std::cout << "(fixed, " << keyFormatter(this->keys()[0]) << ")" << std::endl;
@@ -120,6 +201,21 @@ double IntegratedVGICPFactorGPU::inlier_fraction() const {
 }
 
 gtsam::NonlinearFactor::shared_ptr IntegratedVGICPFactorGPU::clone() const {
+  if (has_calib) {
+    if (is_binary) {
+      return gtsam_points::make_shared_ptr<IntegratedVGICPFactorGPU>(keys()[0], keys()[1], keys()[2], target, source, nullptr, nullptr);
+    }
+    return gtsam_points::make_shared_ptr<IntegratedVGICPFactorGPU>(
+      gtsam::Pose3(fixed_target_pose.cast<double>().matrix()),
+      keys()[0],
+      keys()[1],
+      target,
+      source,
+      fixed_target_in_sensor_frame,
+      nullptr,
+      nullptr);
+  }
+
   if (is_binary) {
     return gtsam_points::make_shared_ptr<IntegratedVGICPFactorGPU>(keys()[0], keys()[1], target, source, nullptr, nullptr);
   }
@@ -150,6 +246,17 @@ size_t IntegratedVGICPFactorGPU::evaluation_output_size() const {
 }
 
 Eigen::Isometry3f IntegratedVGICPFactorGPU::calc_delta(const gtsam::Values& values) const {
+  if (has_calib) {
+    return detail::calc_calib_delta(
+             is_binary,
+             Eigen::Isometry3d(fixed_target_pose.cast<double>().matrix()),
+             fixed_target_in_sensor_frame,
+             keys_,
+             values,
+             keys_.back())
+      .cast<float>();
+  }
+
   if (!is_binary) {
     gtsam::Pose3 source_pose = values.at<gtsam::Pose3>(keys_[0]);
     gtsam::Pose3 delta = gtsam::Pose3(fixed_target_pose.inverse().cast<double>().matrix()) * source_pose;
@@ -194,6 +301,21 @@ gtsam::GaussianFactor::shared_ptr IntegratedVGICPFactorGPU::linearize(const gtsa
   } else {
     std::cerr << "warning: performing linearization in sync mode seriously affects the processing speed!!" << std::endl;
     l = derivatives->linearize(linearization_point);
+  }
+
+  if (has_calib) {
+    const gtsam::Pose3 T_calib = values.at<gtsam::Pose3>(keys_.back());
+    return detail::build_calib_hessian_factor(
+      is_binary,
+      fixed_target_in_sensor_frame,
+      keys_,
+      T_calib,
+      l.H_target.cast<double>(),
+      l.H_source.cast<double>(),
+      l.H_target_source.cast<double>(),
+      l.b_target.cast<double>(),
+      l.b_source.cast<double>(),
+      static_cast<double>(l.error));
   }
 
   gtsam::HessianFactor::shared_ptr factor;

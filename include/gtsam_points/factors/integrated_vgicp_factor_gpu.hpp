@@ -65,6 +65,46 @@ public:
     CUstream_st* stream = nullptr,
     std::shared_ptr<TempBufferManager> temp_buffer = nullptr);
 
+  /**
+   * @brief Create a ternary VGICP_GPU factor between target, source, and extrinsic calibration poses.
+   * @param target_key    Target body key
+   * @param source_key    Source body key
+   * @param calib_key     Extrinsic calibration key (gtsam::Pose3: T_body_sensor)
+   * @param target        Target voxelmap
+   * @param source        Source frame
+   * @param stream        CUDA stream
+   * @param temp_buffer   CUDA temporary buffer manager
+   */
+  IntegratedVGICPFactorGPU(
+    gtsam::Key target_key,
+    gtsam::Key source_key,
+    gtsam::Key calib_key,
+    const GaussianVoxelMap::ConstPtr& target,
+    const PointCloud::ConstPtr& source,
+    CUstream_st* stream = nullptr,
+    std::shared_ptr<TempBufferManager> temp_buffer = nullptr);
+
+  /**
+   * @brief Create a VGICP_GPU factor between a fixed target pose, an active source pose, and an extrinsic calibration pose.
+   * @param fixed_target_pose             Fixed target pose
+   * @param source_key                    Source body key
+   * @param calib_key                     Extrinsic calibration key (gtsam::Pose3: T_body_sensor)
+   * @param target                        Target voxelmap
+   * @param source                        Source frame
+   * @param fixed_target_in_sensor_frame  Whether fixed_target_pose is in sensor/world frame (true) or body frame (false)
+   * @param stream                        CUDA stream
+   * @param temp_buffer                   CUDA temporary buffer manager
+   */
+  IntegratedVGICPFactorGPU(
+    const gtsam::Pose3& fixed_target_pose,
+    gtsam::Key source_key,
+    gtsam::Key calib_key,
+    const GaussianVoxelMap::ConstPtr& target,
+    const PointCloud::ConstPtr& source,
+    bool fixed_target_in_sensor_frame = true,
+    CUstream_st* stream = nullptr,
+    std::shared_ptr<TempBufferManager> temp_buffer = nullptr);
+
   virtual ~IntegratedVGICPFactorGPU() override;
 
   /// @brief Print the factor information.
@@ -111,7 +151,7 @@ public:
 
   virtual gtsam::NonlinearFactor::shared_ptr clone() const override;
 
-  virtual size_t dim() const override { return 6; }
+  virtual size_t dim() const override { return has_calib ? (is_binary ? 18 : 12) : 6; }
   virtual double error(const gtsam::Values& values) const override;
   virtual gtsam::GaussianFactor::shared_ptr linearize(const gtsam::Values& values) const override;
 
@@ -140,6 +180,8 @@ private:
 
 private:
   bool is_binary;
+  bool has_calib;
+  bool fixed_target_in_sensor_frame;
   Eigen::Isometry3f fixed_target_pose;
 
   GaussianVoxelMapGPU::ConstPtr target;

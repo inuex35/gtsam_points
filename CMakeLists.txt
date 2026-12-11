@@ -184,6 +184,7 @@ add_library(gtsam_points SHARED
   src/gtsam_points/types/gaussian_voxelmap_cpu_funcs.cpp
   # factors
   src/gtsam_points/factors/integrated_matching_cost_factor.cpp
+  src/gtsam_points/factors/integrated_matching_cost_calib_factor.cpp
   src/gtsam_points/factors/integrated_icp_factor.cpp
   src/gtsam_points/factors/integrated_gicp_factor.cpp
   src/gtsam_points/factors/integrated_vgicp_factor.cpp
