@@ -12,7 +12,7 @@
 #include <gtsam_points/types/point_cloud_cpu.hpp>
 #include <gtsam_points/factors/bundle_adjustment_factor_evm.hpp>
 #include <gtsam_points/factors/bundle_adjustment_factor_lsq.hpp>
-#include <gtsam_points/optimizers/scan_matching.hpp>
+#include "lm_viewer.hpp"
 
 #include <glk/pointcloud_buffer.hpp>
 #include <glk/primitives/primitives.hpp>
@@ -197,7 +197,7 @@ public:
       guik::LightViewer::instance()->append_text("Iteration " + std::to_string(iteration));
       update_viewer(values);
     };
-    poses = gtsam_points::optimize_scan_matching(graph, poses, lm_params, on_step);
+    poses = gtsam_points::demo::optimize_with_viewer(graph, poses, lm_params, on_step);
   }
 
 private:

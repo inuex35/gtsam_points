@@ -4,7 +4,7 @@
 #include <gtsam/slam/PriorFactor.h>
 #include <gtsam_points/factors/integrated_icp_factor.hpp>
 #include <gtsam_points/factors/integrated_gicp_factor.hpp>
-#include <gtsam_points/optimizers/scan_matching.hpp>
+#include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam_points/types/point_cloud_cpu.hpp>
 
 namespace {
@@ -35,11 +35,13 @@ void check_matching() {
   gtsam::Values initial;
   initial.insert(0, gtsam::Pose3::Identity());
   gtsam::LevenbergMarquardtParams params;
-  params.maxIterations = 1;
-  EXPECT_NEAR(20.0 / 29, optimize_scan_matching(graph(), initial, params).template at<gtsam::Pose3>(0).x(), 1e-6);
+  params.recomputeError = true;
+  gtsam::LevenbergMarquardtOptimizer optimizer(graph(), initial, params);
+  optimizer.iterate();
+  EXPECT_NEAR(20.0 / 29, optimizer.values().at<gtsam::Pose3>(0).x(), 1e-6);
   // Four correspondences switch to x=1. Four more enter the one-meter gate.
   const double expected = (25 * 0.8 + 4 * 1.0 + 4 * 1.65) / 33;
-  EXPECT_NEAR(expected, optimize_scan_matching(graph(), initial).template at<gtsam::Pose3>(0).x(), 1e-6);
+  EXPECT_NEAR(expected, optimizer.optimize().at<gtsam::Pose3>(0).x(), 1e-6);
 
   gtsam::ISAM2Params incremental;
   incremental.relinearizeSkip = 1;

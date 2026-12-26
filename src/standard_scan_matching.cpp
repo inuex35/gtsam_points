@@ -2,7 +2,7 @@
 #include <iostream>
 #include <gtsam/nonlinear/ISAM2.h>
 #include <gtsam_points/factors/integrated_icp_factor.hpp>
-#include <gtsam_points/optimizers/scan_matching.hpp>
+#include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam_points/types/point_cloud_cpu.hpp>
 #include <gtsam_points/util/read_points.hpp>
 
@@ -24,7 +24,10 @@ int main() {
   };
   gtsam::Values initial;
   initial.insert(0, gtsam::Pose3::Identity());
-  const auto batch = optimize_scan_matching(graph(), initial);
+  gtsam::LevenbergMarquardtParams lm_params;
+  lm_params.recomputeError = true;
+  gtsam::LevenbergMarquardtOptimizer optimizer(graph(), initial, lm_params);
+  const auto& batch = optimizer.optimize();
   std::cout << "LM target_T_source\n" << batch.at<gtsam::Pose3>(0).matrix() << std::endl;
 
   gtsam::ISAM2Params params;

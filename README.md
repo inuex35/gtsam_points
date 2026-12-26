@@ -56,20 +56,22 @@ Tested on Ubuntu 22.04 / 24.04 and CUDA 12.2 / 12.6 / 13.1 / 13.3, and NVIDIA Je
 
 ## CPU scan matching with standard GTSAM
 
+The scan matching examples and tests require a GTSAM build with `LevenbergMarquardtParams::recomputeError`, available on [feature/lm-recompute-error](https://github.com/inuex35/gtsam/tree/feature/lm-recompute-error). Rebuild dependent binaries against the same GTSAM version.
+
 Run the headless ICP example from the repository root with the bundled KITTI pair.
 
 ```sh
-cmake -S . -B build
+cmake -S . -B build -DGTSAM_DIR=/path/to/gtsam/build
 cmake --build build --target standard_scan_matching
 ./build/standard_scan_matching
 ```
 
 The example prints the source pose in the target frame for two independent solves.
 
-- `gtsam_points::optimize_scan_matching` runs one standard GTSAM Levenberg-Marquardt step at a time. It linearizes CPU matching factors before LM evaluates its initial cost, so the baseline and trial costs use the same correspondences. It carries the damping parameter forward and checks convergence within each step.
+- `gtsam::LevenbergMarquardtOptimizer` runs the entire solve with `recomputeError = true`. After each linearization, it recomputes the cost with the updated correspondences and uses that baseline for all damping trials.
 - `gtsam::ISAM2` takes the factors directly. The example enables relinearization checks on every update and uses empty updates to refine the pose.
 
-The example uses separate factors because they cache correspondences. The standard LM path rebuilds the optimizer each step. It does not perform GPU batching.
+The example uses separate factors because they cache correspondences.
 
 This branch removes the custom LM, iSAM2, dogleg and fixed-lag optimizers. Use GTSAM directly for incremental estimation. GPU factors no longer receive automatic batched evaluation from the optimizer.
 

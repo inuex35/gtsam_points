@@ -25,7 +25,7 @@
 #include <gtsam_points/factors/integrated_vgicp_factor.hpp>
 #include <gtsam_points/factors/integrated_vgicp_factor_gpu.hpp>
 #include <gtsam/nonlinear/ISAM2.h>
-#include <gtsam_points/optimizers/scan_matching.hpp>
+#include "lm_viewer.hpp"
 
 #include <glk/thin_lines.hpp>
 #include <glk/pointcloud_buffer.hpp>
@@ -241,12 +241,13 @@ public:
     // Levenberg-Marquardt optimization
     if (optimizer_types[optimizer_type] == std::string("LM")) {
       gtsam::LevenbergMarquardtParams lm_params;
+      lm_params.recomputeError = true;
       auto on_step = [this](size_t iteration, const gtsam::Values& values) {
         guik::LightViewer::instance()->append_text("Iteration " + std::to_string(iteration));
         update_viewer(values);
       };
 
-      gtsam_points::optimize_scan_matching(graph, poses, lm_params, on_step);
+      gtsam_points::demo::optimize_with_viewer(graph, poses, lm_params, on_step);
     }
     // iSAM2 optimization
     else if (optimizer_types[optimizer_type] == std::string("ISAM2")) {

@@ -10,7 +10,7 @@
 #include <gtsam_points/features/covariance_estimation.hpp>
 
 #include <gtsam_points/factors/integrated_loam_factor.hpp>
-#include <gtsam_points/optimizers/scan_matching.hpp>
+#include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/slam/PriorFactor.h>
 
 #include <glk/pointcloud_buffer.hpp>
@@ -70,10 +70,11 @@ int main(int argc, char** argv) {
       graph.add(factor);
 
       gtsam::LevenbergMarquardtParams lm_params;
+      lm_params.recomputeError = true;
       lm_params.setMaxIterations(20);
       lm_params.setVerbosityLM("SUMMARY");
 
-      values = gtsam_points::optimize_scan_matching(graph, values, lm_params);
+      values = gtsam::LevenbergMarquardtOptimizer(graph, values, lm_params).optimize();
 
       T_world_lidar = values.at<gtsam::Pose3>(1);
     }

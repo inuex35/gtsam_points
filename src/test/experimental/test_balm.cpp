@@ -12,7 +12,7 @@
 #include <gtsam_points/util/read_points.hpp>
 #include <gtsam_points/types/point_cloud_cpu.hpp>
 #include <gtsam_points/factors/bundle_adjustment_factor_evm.hpp>
-#include <gtsam_points/optimizers/scan_matching.hpp>
+#include "../../demo/lm_viewer.hpp"
 
 #include <glk/colormap.hpp>
 #include <glk/pointcloud_buffer.hpp>
@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
         }
       };
 
-      values = gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
+      values = gtsam_points::demo::optimize_with_viewer(graph, values, lm_params, on_step);
     }
 
   });

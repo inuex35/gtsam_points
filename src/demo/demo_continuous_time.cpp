@@ -12,7 +12,7 @@
 #include <gtsam_points/factors/integrated_ct_icp_factor.hpp>
 #include <gtsam_points/factors/integrated_ct_gicp_factor.hpp>
 #include <gtsam_points/factors/experimental/continuous_time_icp_factor.hpp>
-#include <gtsam_points/optimizers/scan_matching.hpp>
+#include "lm_viewer.hpp"
 
 #include <glk/pointcloud_buffer.hpp>
 #include <glk/primitives/primitives.hpp>
@@ -162,6 +162,7 @@ public:
     graph.add(factor);
 
     gtsam::LevenbergMarquardtParams lm_params;
+    lm_params.recomputeError = true;
     auto on_step = [&](size_t iteration, const gtsam::Values& values) {
       auto viewer = guik::LightViewer::instance();
       viewer->append_text("Iteration " + std::to_string(iteration));
@@ -203,7 +204,7 @@ public:
       });
     };
 
-    gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
+    gtsam_points::demo::optimize_with_viewer(graph, values, lm_params, on_step);
   }
 
 private:

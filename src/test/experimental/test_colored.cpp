@@ -10,7 +10,7 @@
 #include <gtsam_points/util/read_points.hpp>
 #include <gtsam_points/factors/integrated_gicp_factor.hpp>
 #include <gtsam_points/factors/integrated_colored_gicp_factor.hpp>
-#include <gtsam_points/optimizers/scan_matching.hpp>
+#include "../../demo/lm_viewer.hpp"
 #include <gtsam_points/optimizers/gradient_descent.hpp>
 
 #include <glk/pointcloud_buffer.hpp>
@@ -110,6 +110,7 @@ int main(int argc, char** argv) {
   graph.add(f);
 
   gtsam::LevenbergMarquardtParams lm_params;
+  lm_params.recomputeError = true;
   auto on_step = [&](size_t iteration, const gtsam::Values& values) {
     viewer->append_text("Iteration " + std::to_string(iteration));
 
@@ -125,7 +126,7 @@ int main(int argc, char** argv) {
     viewer->spin_until_click();
   };
 
-  values = gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
+  values = gtsam_points::demo::optimize_with_viewer(graph, values, lm_params, on_step);
 
   viewer->spin();
 
@@ -161,6 +162,7 @@ int main(int argc, char** argv) {
   viewer->update_drawable("source", source_buffer, guik::VertexColor());
 
   gtsam::LevenbergMarquardtParams lm_params;
+  lm_params.recomputeError = true;
   auto on_step = [&](size_t iteration, const gtsam::Values& values) {
     viewer->append_text("Iteration " + std::to_string(iteration));
 
@@ -176,7 +178,7 @@ int main(int argc, char** argv) {
     viewer->spin_once();
   };
 
-  values = gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
+  values = gtsam_points::demo::optimize_with_viewer(graph, values, lm_params, on_step);
 
   viewer->spin();
   */

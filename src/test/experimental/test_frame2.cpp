@@ -9,7 +9,7 @@
 #include <gtsam_points/types/point_cloud_gpu.hpp>
 #include <gtsam_points/types/voxelized_frame_gpu.hpp>
 #include <gtsam_points/factors/integrated_vgicp_factor_gpu.hpp>
-#include <gtsam_points/optimizers/scan_matching.hpp>
+#include "../../demo/lm_viewer.hpp"
 #include <gtsam_points/cuda/stream_temp_buffer_roundrobin.hpp>
 #include <gtsam_points/cuda/cuda_device_sync.hpp>
 #include <gtsam_points/cuda/nonlinear_factor_set_gpu.hpp>
@@ -94,6 +94,7 @@ int main(int argc, char** argv) {
   };
 
   gtsam::LevenbergMarquardtParams lm_params;
+  lm_params.recomputeError = true;
   lm_params.setDiagonalDamping(false);
   auto on_step = [&](size_t iteration, const gtsam::Values& values) {
     return;
@@ -103,7 +104,7 @@ int main(int argc, char** argv) {
   };
 
   auto t1 = std::chrono::high_resolution_clock::now();
-  values = gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
+  values = gtsam_points::demo::optimize_with_viewer(graph, values, lm_params, on_step);
   auto t2 = std::chrono::high_resolution_clock::now();
 
   std::cout << "d:" << std::chrono::duration_cast<std::chrono::nanoseconds>(t2 - t1).count() / 1e6 << "[msec]" << std::endl;

@@ -27,7 +27,7 @@
 #include <gtsam_points/cuda/stream_temp_buffer_roundrobin.hpp>
 
 #include <gtsam/nonlinear/ISAM2.h>
-#include <gtsam_points/optimizers/scan_matching.hpp>
+#include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 
 struct MatchingCostFactorsTestBase : public testing::Test {
   virtual void SetUp() {
@@ -196,10 +196,11 @@ public:
     const gtsam::Values& additional_values,
     const std::string& note = "") {
     gtsam::LevenbergMarquardtParams lm_params;
+    lm_params.recomputeError = true;
     lm_params.setMaxIterations(30);
     lm_params.setRelativeErrorTol(1e-4);
     // lm_params.setVerbosityLM("SUMMARY");
-    gtsam::Values result = gtsam_points::optimize_scan_matching(graph, values, lm_params);
+    gtsam::Values result = gtsam::LevenbergMarquardtOptimizer(graph, values, lm_params).optimize();
     result.insert(additional_values);
 
     bool is_first = true;

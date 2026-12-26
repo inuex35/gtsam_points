@@ -191,7 +191,6 @@ add_library(gtsam_points SHARED
   # optimizers
   src/gtsam_points/optimizers/fast_scatter.cpp
   src/gtsam_points/optimizers/linearization_hook.cpp
-  src/gtsam_points/optimizers/scan_matching.cpp
   src/gtsam_points/optimizers/linear_system_builder.cpp
   src/gtsam_points/optimizers/gaussian_factor_graph_solver.cpp
 )

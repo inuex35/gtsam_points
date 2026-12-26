@@ -10,7 +10,7 @@
 #include <gtsam_points/factors/integrated_icp_factor.hpp>
 #include <gtsam_points/factors/integrated_color_consistency_factor.hpp>
 #include <gtsam_points/factors/integrated_colored_gicp_factor.hpp>
-#include <gtsam_points/optimizers/scan_matching.hpp>
+#include "lm_viewer.hpp"
 #include <gtsam_points/features/normal_estimation.hpp>
 #include <gtsam_points/features/covariance_estimation.hpp>
 
@@ -128,6 +128,7 @@ int main(int argc, char** argv) {
       }
 
       gtsam::LevenbergMarquardtParams lm_params;
+      lm_params.recomputeError = true;
       lm_params.setMaxIterations(100);
       auto on_step = [&](size_t iteration, const gtsam::Values& values) {
         const Eigen::Isometry3d transform(values.at<gtsam::Pose3>(1).matrix());
@@ -138,7 +139,7 @@ int main(int argc, char** argv) {
       };
 
       optimization_thread.join();
-      optimization_thread = std::thread([=] { gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step); });
+      optimization_thread = std::thread([=] { gtsam_points::demo::optimize_with_viewer(graph, values, lm_params, on_step); });
     }
   });
 

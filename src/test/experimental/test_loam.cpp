@@ -4,7 +4,7 @@
 
 #include <gtsam/slam/PriorFactor.h>
 #include <gtsam_points/factors/integrated_loam_factor.hpp>
-#include <gtsam_points/optimizers/scan_matching.hpp>
+#include "../../demo/lm_viewer.hpp"
 
 #include <glk/pointcloud_buffer.hpp>
 #include <guik/viewer/light_viewer.hpp>
@@ -52,6 +52,7 @@ int main(int argc, char** argv) {
   viewer->spin_until_click();
 
   gtsam::LevenbergMarquardtParams lm_params;
+  lm_params.recomputeError = true;
   lm_params.setMaxIterations(15);
   auto on_step = [&](size_t iteration, const gtsam::Values& values) {
     std::cout << "Iteration " + std::to_string(iteration) << std::endl;
@@ -60,7 +61,7 @@ int main(int argc, char** argv) {
     drawable.first->add<Eigen::Matrix4f>("model_matrix", values.at<gtsam::Pose3>(1).matrix().cast<float>());
     viewer->spin_until_click();
   };
-  values = gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
+  values = gtsam_points::demo::optimize_with_viewer(graph, values, lm_params, on_step);
 
   return 0;
 }

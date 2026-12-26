@@ -10,7 +10,7 @@
 #include <gtsam_points/types/point_cloud_cpu.hpp>
 #include <gtsam_points/factors/expression_icp_factor.hpp>
 #include <gtsam_points/factors/integrated_icp_factor.hpp>
-#include <gtsam_points/optimizers/scan_matching.hpp>
+#include "../../demo/lm_viewer.hpp"
 
 int main(int argc, char** argv) {
   auto points1 = gtsam_points::read_points("data/kitti_07_dump/000000/points.bin");
@@ -42,10 +42,11 @@ int main(int argc, char** argv) {
   graph.add(icp_factor);
 
   gtsam::LevenbergMarquardtParams lm_params;
+  lm_params.recomputeError = true;
   auto on_step = [&](size_t iteration, const gtsam::Values& values) {
     std::cout << "Iteration " + std::to_string(iteration) << std::endl;
   };
-  values = gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
+  values = gtsam_points::demo::optimize_with_viewer(graph, values, lm_params, on_step);
 
   values.print();
 

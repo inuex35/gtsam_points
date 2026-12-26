@@ -6,7 +6,7 @@
 #include <gtsam/nonlinear/Values.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam_points/factors/loose_prior_factor.hpp>
-#include <gtsam_points/optimizers/scan_matching.hpp>
+#include "../../demo/lm_viewer.hpp"
 #include <gtsam/slam/PriorFactor.h>
 
 #include <gtsam_points/factors/linear_damping_factor.hpp>
@@ -23,7 +23,7 @@ int main(int argc, char** argv) {
   auto on_step = [](size_t iteration, const gtsam::Values& values) {
     std::cout << iteration << ":" << values.at<gtsam::Pose3>(0).translation().transpose() << std::endl;
   };
-  gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
+  gtsam_points::demo::optimize_with_viewer(graph, values, lm_params, on_step);
 
 
   gtsam::Matrix6 G = 10.0 * gtsam::Matrix6::Identity();
@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
 
   graph.at(1) = gtsam_points::make_shared_ptr<gtsam_points::LinearDampingFactor>(0, 6, 10.0);
 
-  gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
+  gtsam_points::demo::optimize_with_viewer(graph, values, lm_params, on_step);
   
 
 
