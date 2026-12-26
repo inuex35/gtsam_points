@@ -54,6 +54,23 @@ Tested on Ubuntu 22.04 / 24.04 and CUDA 12.2 / 12.6 / 13.1 / 13.3, and NVIDIA Je
     Bundle adjustment factor based on EVM and EF optimal condition satisfaction [[10]](#BA_LSQ).
 
 
+## CPU scan matching with standard GTSAM
+
+Run the headless ICP example from the repository root with the bundled KITTI pair.
+
+```sh
+cmake -S . -B build
+cmake --build build --target standard_scan_matching
+./build/standard_scan_matching
+```
+
+The example prints the source pose in the target frame for two independent solves.
+
+- `gtsam_points::optimize_scan_matching` runs one standard GTSAM Levenberg-Marquardt step at a time. It linearizes CPU matching factors before LM evaluates its initial cost, so the baseline and trial costs use the same correspondences. It carries the damping parameter forward and checks convergence within each step.
+- `gtsam::ISAM2` takes the factors directly. The example enables relinearization checks on every update and uses empty updates to refine the pose.
+
+The example uses separate factors because they cache correspondences. The standard LM path rebuilds the optimizer each step. It does not perform GPU batching.
+
 ## Optimizers for GPU Factors
 
 All the following optimizers were derived from the implementations in GTSAM.

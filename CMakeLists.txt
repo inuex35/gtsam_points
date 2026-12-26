@@ -201,6 +201,7 @@ add_library(gtsam_points SHARED
   # optimizers
   src/gtsam_points/optimizers/fast_scatter.cpp
   src/gtsam_points/optimizers/linearization_hook.cpp
+  src/gtsam_points/optimizers/scan_matching.cpp
   src/gtsam_points/optimizers/linear_system_builder.cpp
   src/gtsam_points/optimizers/gaussian_factor_graph_solver.cpp
   src/gtsam_points/optimizers/levenberg_marquardt_ext.cpp
@@ -433,3 +434,7 @@ set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")
 set(CPACK_PACKAGE_VENDOR "k.koide")
 
 include(CPack)
+
+# Headless example using the standard GTSAM optimizers.
+add_executable(standard_scan_matching EXCLUDE_FROM_ALL src/standard_scan_matching.cpp)
+target_link_libraries(standard_scan_matching PRIVATE gtsam_points)
