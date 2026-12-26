@@ -1,12 +1,12 @@
 # gtsam_points
 
-This is a collection of [GTSAM](https://gtsam.org/) factors and optimizers for range-based SLAM.
+This fork of [gtsam_points](https://github.com/koide3/gtsam_points) provides point cloud factors for range-based SLAM with [GTSAM](https://gtsam.org/). The default branch, `develop`, uses GTSAM's Levenberg–Marquardt optimizer and iSAM2 directly.
 
-Tested on Ubuntu 22.04 / 24.04 and CUDA 12.2 / 12.6 / 13.1 / 13.3, and NVIDIA Jetson Orin with **GTSAM 4.2a9 and 4.3a1**.
+**GTSAM requirement.** The scan matching examples and tests require `LevenbergMarquardtParams::recomputeError`. See [Install from source](#install-from-source) for the build instructions.
 
-[![DOI](https://zenodo.org/badge/819211095.svg)](https://zenodo.org/doi/10.5281/zenodo.13378351) [![Doc](https://img.shields.io/badge/API_list-Doxygen-blue)](https://koide3.github.io/gtsam_points/doc_cpp/index.html) [![Build](https://github.com/koide3/gtsam_points/actions/workflows/build.yml/badge.svg)](https://github.com/koide3/gtsam_points/actions/workflows/build.yml)
+[![DOI](https://zenodo.org/badge/819211095.svg)](https://zenodo.org/doi/10.5281/zenodo.13378351) [![Doc](https://img.shields.io/badge/API_list-Doxygen-blue)](https://koide3.github.io/gtsam_points/doc_cpp/index.html)
 
-## Updates
+## Upstream release history
 
 - 2026/07/12 : v1.2.2 released. Minor fix for GTSAM 4.3a1..
 - 2026/06/14 : v1.2.1 released. Support for GTSAM 4.3a1 and CUDA 13.3.
@@ -56,24 +56,31 @@ Tested on Ubuntu 22.04 / 24.04 and CUDA 12.2 / 12.6 / 13.1 / 13.3, and NVIDIA Je
 
 ## CPU scan matching with standard GTSAM
 
-The scan matching examples and tests require a GTSAM build with `LevenbergMarquardtParams::recomputeError`, available on [feature/lm-recompute-error](https://github.com/inuex35/gtsam/tree/feature/lm-recompute-error). Rebuild dependent binaries against the same GTSAM version.
+ICP and GICP update correspondences during linearization. Even at the same pose, the new matches can change the cost. Set `recomputeError` to evaluate the current pose with the new matches before LM tests candidate poses.
 
-Run the headless ICP example from the repository root with the bundled KITTI pair.
+```cpp
+gtsam::LevenbergMarquardtParams params;
+params.recomputeError = true;
+gtsam::LevenbergMarquardtOptimizer optimizer(graph, initial, params);
+const auto result = optimizer.optimize();
+```
+
+One optimizer handles the entire solve. The option adds one nonlinear graph evaluation per outer iteration. All damping trials in that iteration share the same baseline.
+
+The [headless example](src/standard_scan_matching.cpp) estimates the source pose in the target frame from the bundled KITTI pair. It runs LM and iSAM2 independently, with separate factors because the factors cache correspondences. For iSAM2 it checks for relinearization on every update.
+
+Run these commands from the repository root after configuring the build.
 
 ```sh
-cmake -S . -B build -DGTSAM_DIR=/path/to/gtsam/build
 cmake --build build --target standard_scan_matching
 ./build/standard_scan_matching
 ```
 
-The example prints the source pose in the target frame for two independent solves.
+### Migrating from the Ext optimizers
 
-- `gtsam::LevenbergMarquardtOptimizer` runs the entire solve with `recomputeError = true`. After each linearization, it recomputes the cost with the updated correspondences and uses that baseline for all damping trials.
-- `gtsam::ISAM2` takes the factors directly. The example enables relinearization checks on every update and uses empty updates to refine the pose.
-
-The example uses separate factors because they cache correspondences.
-
-This branch removes the custom LM, iSAM2, dogleg and fixed-lag optimizers. Use GTSAM directly for incremental estimation. GPU factors no longer receive automatic batched evaluation from the optimizer.
+- Use `gtsam::LevenbergMarquardtOptimizer` and `gtsam::ISAM2` with the point cloud factors. The CPU matching cost follows GTSAM's half-squared error convention.
+- Use GTSAM's dogleg and fixed-lag implementations. Applications that relied on automatic fixed-lag recovery must handle failures explicitly.
+- GPU factors remain available. The standard optimizers do not automatically batch GPU factor evaluations.
 
 ## Nearest Neighbor Search
 - **KdTree**
@@ -108,79 +115,54 @@ This branch removes the custom LM, iSAM2, dogleg and fixed-lag optimizers. Use G
 
 ### Install from source
 
-```bash
-# Install gtsam
-git clone https://github.com/borglab/gtsam
-cd gtsam
-git checkout 4.3a1
+Use a GTSAM revision that includes `LevenbergMarquardtParams::recomputeError`. The commands below check for this option before building. If it is missing from upstream `develop`, use the [compatible GTSAM branch](https://github.com/inuex35/gtsam/tree/feature/lm-recompute-error) instead. Rebuild dependent binaries against the same GTSAM installation.
 
-mkdir build && cd build
-cmake .. \
+```bash
+git clone --branch develop https://github.com/borglab/gtsam.git
+grep -q 'bool recomputeError' gtsam/gtsam/nonlinear/LevenbergMarquardtParams.h || (
+  git -C gtsam fetch https://github.com/inuex35/gtsam.git feature/lm-recompute-error &&
+  git -C gtsam switch --detach FETCH_HEAD
+)
+cmake -S gtsam -B gtsam/build -DCMAKE_BUILD_TYPE=Release \
   -DGTSAM_BUILD_EXAMPLES_ALWAYS=OFF \
   -DGTSAM_BUILD_TESTS=OFF \
-  -DGTSAM_WITH_TBB=OFF \
+  -DGTSAM_BUILD_UNSTABLE=OFF \
   -DGTSAM_BUILD_WITH_MARCH_NATIVE=OFF
+cmake --build gtsam/build --parallel 4
+sudo cmake --install gtsam/build
 
-make -j$(nproc)
-sudo make install
-
-# [optional] Install iridescence visualization library
-# This is required for only demo programs
-sudo apt install -y libglm-dev libglfw3-dev libpng-dev
-git clone https://github.com/koide3/iridescence --recursive
-mkdir iridescence/build && cd iridescence/build
-cmake .. -DCMAKE_BUILD_TYPE=Release
-make -j$(nproc)
-sudo make install
-
-## Build gtsam_points
-git clone https://github.com/koide3/gtsam_points
-mkdir gtsam_points/build && cd gtsam_points/build
-cmake .. -DCMAKE_BUILD_TYPE=Release
-
-# Optional cmake arguments
-# cmake .. \
-#   -DBUILD_DEMO=OFF \                # Set ON to build demo programs
-#   -DBUILD_TESTS=OFF \               # Set ON to build unit tests
-#   -DBUILD_TOOLS=OFF \               # Set ON to build tools
-#   -DBUILD_WITH_TBB=OFF \            # Set ON to enable TBB
-#   -DBUILD_WITH_OPENMP=OFF \         # Set ON to enable OpenMP
-#   -DBUILD_WITH_CUDA=OFF \           # Set ON to enable CUDA support
-#   -DBUILD_WITH_CUDA_MULTIARCH=OFF \ # Set ON to enable multi-arch CUDA support
-#   -DCMAKE_CUDA_ARCHITECTURES=89 \   # If not specified, "native" architecture is used
-#   -DBUILD_WITH_MARCH_NATIVE=OFF     # Set ON to enable -march=native (recommended to keep it OFF)
-
-make -j$(nproc)
-sudo make install
+git clone --branch develop https://github.com/inuex35/gtsam_points.git
+cd gtsam_points
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGTSAM_DIR="$PWD/../gtsam/build"
+cmake --build build --parallel 4
+sudo cmake --install build
 ```
 
-### Install from [PPA](https://github.com/koide3/ppa) [Ubuntu 22.04, 24.04] [AMD64, ARM64]
+To use an existing GTSAM build, set `GTSAM_DIR` to the directory containing its `GTSAMConfig.cmake`. The upstream PPA packages track upstream releases and may lack the changes in this fork.
 
-#### Setup PPA
+### Optional components
 
-```bash
-curl -s https://koide3.github.io/ppa/setup_ppa.sh | sudo bash
-```
+Pass the following options when configuring gtsam_points.
 
-#### Install GTSAM and gtsam_points
+| CMake option | Purpose |
+|---|---|
+| `-DBUILD_TESTS=ON` | Build unit tests |
+| `-DBUILD_DEMO=ON` | Build interactive demos |
+| `-DBUILD_EXAMPLE=ON` | Build visualization examples |
+| `-DBUILD_TOOLS=ON` | Build tools |
+| `-DBUILD_WITH_TBB=ON` | Enable TBB |
+| `-DBUILD_WITH_OPENMP=OFF` | Disable OpenMP |
+| `-DBUILD_WITH_CUDA=ON` | Enable CUDA |
+| `-DBUILD_WITH_CUDA_MULTIARCH=ON` | Build for multiple CUDA architectures |
+| `-DCMAKE_CUDA_ARCHITECTURES=89` | Select a specific CUDA architecture |
 
-```bash
-# Without CUDA
-sudo apt install -y libgtsam-points-dev
-
-# with CUDA 12.2 (for only Ubuntu 22.04)
-sudo apt install -y libgtsam-points-cuda12.2-dev
-
-# with CUDA 12.5
-sudo apt install -y libgtsam-points-cuda12.5-dev
-
-# with CUDA 13.1
-sudo apt install -y libgtsam-points-cuda13.1-dev
-```
 ## Demo
 
+Install [Iridescence](https://github.com/koide3/iridescence) for the interactive demos, visualization examples and tools. From the gtsam_points repository root, run the following commands.
+
 ```bash
-cd gtsam_points
+cmake -S . -B build -DBUILD_DEMO=ON
+cmake --build build --parallel 4
 ./build/demo_matching_cost_factors
 ./build/demo_bundle_adjustment
 ./build/demo_continuous_time
