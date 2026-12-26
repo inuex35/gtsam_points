@@ -18,16 +18,14 @@
 #ifdef GTSAM_POINTS_USE_CUDA
 #include <gtsam_points/types/point_cloud_gpu.hpp>
 #include <gtsam_points/types/gaussian_voxelmap_gpu.hpp>
-#include <gtsam_points/cuda/nonlinear_factor_set_gpu_create.hpp>
 #endif
 
 #include <gtsam_points/factors/integrated_icp_factor.hpp>
 #include <gtsam_points/factors/integrated_gicp_factor.hpp>
 #include <gtsam_points/factors/integrated_vgicp_factor.hpp>
 #include <gtsam_points/factors/integrated_vgicp_factor_gpu.hpp>
-#include <gtsam_points/optimizers/isam2_ext.hpp>
-#include <gtsam_points/optimizers/levenberg_marquardt_ext.hpp>
-#include <gtsam_points/optimizers/linearization_hook.hpp>
+#include <gtsam/nonlinear/ISAM2.h>
+#include <gtsam_points/optimizers/scan_matching.hpp>
 
 #include <glk/thin_lines.hpp>
 #include <glk/pointcloud_buffer.hpp>
@@ -47,10 +45,6 @@ public:
       abort();
     }
 
-#ifdef GTSAM_POINTS_USE_CUDA
-    std::cout << "Register GPU linearization hook" << std::endl;
-    gtsam_points::LinearizationHook::register_hook([] { return gtsam_points::create_nonlinear_factor_set_gpu(); });
-#endif
 
     // Read test data
     frames.resize(5);
@@ -246,14 +240,13 @@ public:
 
     // Levenberg-Marquardt optimization
     if (optimizer_types[optimizer_type] == std::string("LM")) {
-      gtsam_points::LevenbergMarquardtExtParams lm_params;
-      lm_params.callback = [this](const gtsam_points::LevenbergMarquardtOptimizationStatus& status, const gtsam::Values& values) {
-        guik::LightViewer::instance()->append_text(status.to_string());
+      gtsam::LevenbergMarquardtParams lm_params;
+      auto on_step = [this](size_t iteration, const gtsam::Values& values) {
+        guik::LightViewer::instance()->append_text("Iteration " + std::to_string(iteration));
         update_viewer(values);
       };
 
-      gtsam_points::LevenbergMarquardtOptimizerExt optimizer(graph, poses, lm_params);
-      optimizer.optimize();
+      gtsam_points::optimize_scan_matching(graph, poses, lm_params, on_step);
     }
     // iSAM2 optimization
     else if (optimizer_types[optimizer_type] == std::string("ISAM2")) {
@@ -261,17 +254,17 @@ public:
       // isam2_params.setRelinearizeSkip(1);
       isam2_params.relinearizeSkip = 1;
       isam2_params.setRelinearizeThreshold(0.0);
-      gtsam_points::ISAM2Ext isam2(isam2_params);
+      gtsam::ISAM2 isam2(isam2_params);
 
       auto t1 = std::chrono::high_resolution_clock::now();
       auto status = isam2.update(graph, poses);
       update_viewer(isam2.calculateEstimate());
-      guik::LightViewer::instance()->append_text(status.to_string());
+      guik::LightViewer::instance()->append_text("Relinearized variables: " + std::to_string(status.variablesRelinearized));
 
       for (int i = 0; i < 5; i++) {
         auto status = isam2.update();
         update_viewer(isam2.calculateEstimate());
-        guik::LightViewer::instance()->append_text(status.to_string());
+        guik::LightViewer::instance()->append_text("Relinearized variables: " + std::to_string(status.variablesRelinearized));
       }
 
       auto t2 = std::chrono::high_resolution_clock::now();

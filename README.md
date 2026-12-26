@@ -71,14 +71,7 @@ The example prints the source pose in the target frame for two independent solve
 
 The example uses separate factors because they cache correspondences. The standard LM path rebuilds the optimizer each step. It does not perform GPU batching.
 
-## Optimizers for GPU Factors
-
-All the following optimizers were derived from the implementations in GTSAM.
-
-- **LevenbergMarquardtOptimizerExt**
-- **ISAM2Ext**
-- **IncrementalFixedLagSmootherExt**
-
+This branch removes the custom LM, iSAM2, dogleg and fixed-lag optimizers. Use GTSAM directly for incremental estimation. GPU factors no longer receive automatic batched evaluation from the optimizer.
 
 ## Nearest Neighbor Search
 - **KdTree**

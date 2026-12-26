@@ -10,7 +10,7 @@
 #include <gtsam_points/util/read_points.hpp>
 #include <gtsam_points/factors/integrated_gicp_factor.hpp>
 #include <gtsam_points/factors/integrated_colored_gicp_factor.hpp>
-#include <gtsam_points/optimizers/levenberg_marquardt_ext.hpp>
+#include <gtsam_points/optimizers/scan_matching.hpp>
 #include <gtsam_points/optimizers/gradient_descent.hpp>
 
 #include <glk/pointcloud_buffer.hpp>
@@ -109,9 +109,9 @@ int main(int argc, char** argv) {
   f->set_num_threads(12);
   graph.add(f);
 
-  gtsam_points::LevenbergMarquardtExtParams lm_params;
-  lm_params.callback = [&](const gtsam_points::LevenbergMarquardtOptimizationStatus& status, const gtsam::Values& values) {
-    viewer->append_text(status.to_string());
+  gtsam::LevenbergMarquardtParams lm_params;
+  auto on_step = [&](size_t iteration, const gtsam::Values& values) {
+    viewer->append_text("Iteration " + std::to_string(iteration));
 
     gtsam::Pose3 target_pose = values.at<gtsam::Pose3>(0);
     gtsam::Pose3 source_pose = values.at<gtsam::Pose3>(1);
@@ -125,8 +125,7 @@ int main(int argc, char** argv) {
     viewer->spin_until_click();
   };
 
-  gtsam_points::LevenbergMarquardtOptimizerExt optimizer(graph, values, lm_params);
-  values = optimizer.optimize();
+  values = gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
 
   viewer->spin();
 
@@ -161,9 +160,9 @@ int main(int argc, char** argv) {
   source_buffer->add_intensity(glk::COLORMAP::TURBO, source->intensities_storage);
   viewer->update_drawable("source", source_buffer, guik::VertexColor());
 
-  gtsam_points::LevenbergMarquardtExtParams lm_params;
-  lm_params.callback = [&](const gtsam_points::LevenbergMarquardtOptimizationStatus& status, const gtsam::Values& values) {
-    viewer->append_text(status.to_string());
+  gtsam::LevenbergMarquardtParams lm_params;
+  auto on_step = [&](size_t iteration, const gtsam::Values& values) {
+    viewer->append_text("Iteration " + std::to_string(iteration));
 
     gtsam::Pose3 target_pose = values.at<gtsam::Pose3>(0);
     gtsam::Pose3 source_pose = values.at<gtsam::Pose3>(1);
@@ -177,8 +176,7 @@ int main(int argc, char** argv) {
     viewer->spin_once();
   };
 
-  gtsam_points::LevenbergMarquardtOptimizerExt optimizer(graph, values, lm_params);
-  values = optimizer.optimize();
+  values = gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
 
   viewer->spin();
   */

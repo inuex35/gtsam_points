@@ -11,7 +11,8 @@
 #include <gtsam_points/types/point_cloud_cpu.hpp>
 #include <gtsam_points/factors/integrated_gicp_factor.hpp>
 #include <gtsam_points/factors/integrated_vgicp_factor.hpp>
-#include <gtsam_points/optimizers/levenberg_marquardt_ext.hpp>
+#include <gtsam_points/optimizers/scan_matching.hpp>
+#include <gtsam/slam/PriorFactor.h>
 #include <gtsam_points/features/covariance_estimation.hpp>
 #include <gtsam_points/util/read_points.hpp>
 
@@ -210,11 +211,10 @@ void benchmark_alignment(const std::string& factor_type, int num_threads, int nu
     }
   }
 
-  gtsam_points::LevenbergMarquardtExtParams lm_params;
-  gtsam_points::LevenbergMarquardtOptimizerExt optimizer(graph, values, lm_params);
+  gtsam::LevenbergMarquardtParams lm_params;
 
   stopwatch.start();
-  values = optimizer.optimize();
+  values = gtsam_points::optimize_scan_matching(graph, values, lm_params);
   stopwatch.stop("optimization");
 
   for (int i = 0; i < 5; i++) {

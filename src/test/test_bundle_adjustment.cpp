@@ -17,7 +17,6 @@
 #include <gtsam_points/factors/balm_feature.hpp>
 #include <gtsam_points/factors/bundle_adjustment_factor_evm.hpp>
 #include <gtsam_points/factors/bundle_adjustment_factor_lsq.hpp>
-#include <gtsam_points/optimizers/levenberg_marquardt_ext.hpp>
 #include <gtsam_points/util/read_points.hpp>
 #include <gtsam_points/util/numerical.hpp>
 

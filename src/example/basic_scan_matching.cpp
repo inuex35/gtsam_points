@@ -9,7 +9,8 @@
 #include <gtsam_points/util/read_points.hpp>
 #include <gtsam_points/types/point_cloud_cpu.hpp>
 #include <gtsam_points/factors/integrated_icp_factor.hpp>
-#include <gtsam_points/optimizers/levenberg_marquardt_ext.hpp>
+#include <gtsam_points/optimizers/scan_matching.hpp>
+#include <gtsam/slam/PriorFactor.h>
 
 #include <glk/pointcloud_buffer.hpp>
 #include <guik/viewer/light_viewer.hpp>
@@ -40,12 +41,11 @@ int main(int argc, char** argv) {
   graph.add(icp_factor);
 
   // Create LM optimizer
-  gtsam_points::LevenbergMarquardtExtParams lm_params;
-  lm_params.set_verbose();
-  gtsam_points::LevenbergMarquardtOptimizerExt optimizer(graph, values, lm_params);
+  gtsam::LevenbergMarquardtParams lm_params;
+  lm_params.setVerbosityLM("SUMMARY");
 
   // Optimize
-  values = optimizer.optimize();
+  values = gtsam_points::optimize_scan_matching(graph, values, lm_params);
 
   // Visualization
   auto viewer = guik::LightViewer::instance();

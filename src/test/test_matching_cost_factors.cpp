@@ -25,11 +25,9 @@
 #include <gtsam_points/factors/integrated_vgicp_factor.hpp>
 #include <gtsam_points/factors/integrated_vgicp_factor_gpu.hpp>
 #include <gtsam_points/cuda/stream_temp_buffer_roundrobin.hpp>
-#include <gtsam_points/cuda/nonlinear_factor_set_gpu_create.hpp>
 
-#include <gtsam_points/optimizers/linearization_hook.hpp>
-#include <gtsam_points/optimizers/isam2_ext.hpp>
-#include <gtsam_points/optimizers/levenberg_marquardt_ext.hpp>
+#include <gtsam/nonlinear/ISAM2.h>
+#include <gtsam_points/optimizers/scan_matching.hpp>
 
 struct MatchingCostFactorsTestBase : public testing::Test {
   virtual void SetUp() {
@@ -95,7 +93,6 @@ struct MatchingCostFactorsTestBase : public testing::Test {
     }
 
 #ifdef GTSAM_POINTS_USE_CUDA
-    gtsam_points::LinearizationHook::register_hook([] { return gtsam_points::create_nonlinear_factor_set_gpu(); });
     stream_buffer_roundrobin.reset(new gtsam_points::StreamTempBufferRoundRobin(32));
 #endif
   }
@@ -198,12 +195,11 @@ public:
     const gtsam::Values& values,
     const gtsam::Values& additional_values,
     const std::string& note = "") {
-    gtsam_points::LevenbergMarquardtExtParams lm_params;
+    gtsam::LevenbergMarquardtParams lm_params;
     lm_params.setMaxIterations(30);
     lm_params.setRelativeErrorTol(1e-4);
-    // lm_params.set_verbose();
-    gtsam_points::LevenbergMarquardtOptimizerExt optimizer(graph, values, lm_params);
-    gtsam::Values result = optimizer.optimize();
+    // lm_params.setVerbosityLM("SUMMARY");
+    gtsam::Values result = gtsam_points::optimize_scan_matching(graph, values, lm_params);
     result.insert(additional_values);
 
     bool is_first = true;

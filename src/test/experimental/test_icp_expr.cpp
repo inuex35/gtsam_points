@@ -10,7 +10,7 @@
 #include <gtsam_points/types/point_cloud_cpu.hpp>
 #include <gtsam_points/factors/expression_icp_factor.hpp>
 #include <gtsam_points/factors/integrated_icp_factor.hpp>
-#include <gtsam_points/optimizers/levenberg_marquardt_ext.hpp>
+#include <gtsam_points/optimizers/scan_matching.hpp>
 
 int main(int argc, char** argv) {
   auto points1 = gtsam_points::read_points("data/kitti_07_dump/000000/points.bin");
@@ -41,12 +41,11 @@ int main(int argc, char** argv) {
   auto icp_factor = gtsam_points::create_integrated_icp_factor(0, 1, frame1, frame2, robust_model);
   graph.add(icp_factor);
 
-  gtsam_points::LevenbergMarquardtExtParams lm_params;
-  lm_params.callback = [&](const gtsam_points::LevenbergMarquardtOptimizationStatus& status, const gtsam::Values& values) {
-    std::cout << status.to_string() << std::endl;
+  gtsam::LevenbergMarquardtParams lm_params;
+  auto on_step = [&](size_t iteration, const gtsam::Values& values) {
+    std::cout << "Iteration " + std::to_string(iteration) << std::endl;
   };
-  gtsam_points::LevenbergMarquardtOptimizerExt optimizer(graph, values, lm_params);
-  values = optimizer.optimize();
+  values = gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
 
   values.print();
 

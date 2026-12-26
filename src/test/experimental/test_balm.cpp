@@ -12,7 +12,7 @@
 #include <gtsam_points/util/read_points.hpp>
 #include <gtsam_points/types/point_cloud_cpu.hpp>
 #include <gtsam_points/factors/bundle_adjustment_factor_evm.hpp>
-#include <gtsam_points/optimizers/levenberg_marquardt_ext.hpp>
+#include <gtsam_points/optimizers/scan_matching.hpp>
 
 #include <glk/colormap.hpp>
 #include <glk/pointcloud_buffer.hpp>
@@ -115,17 +115,16 @@ int main(int argc, char** argv) {
     }
 
     if(ImGui::Button("optimize")) {
-      gtsam_points::LevenbergMarquardtExtParams lm_params;
-      lm_params.callback = [&](const gtsam_points::LevenbergMarquardtOptimizationStatus& status, const gtsam::Values& values) {
-        viewer->append_text(status.to_string());
+      gtsam::LevenbergMarquardtParams lm_params;
+      auto on_step = [&](size_t iteration, const gtsam::Values& values) {
+        viewer->append_text("Iteration " + std::to_string(iteration));
         for (int i = 0; i < frames.size(); i++) {
           auto drawable = viewer->find_drawable("frame_" + std::to_string(i));
           drawable.first->add("model_matrix", values.at<gtsam::Pose3>(i).matrix().cast<float>().eval());
         }
       };
 
-      gtsam_points::LevenbergMarquardtOptimizerExt optimizer(graph, values, lm_params);
-      values = optimizer.optimize();
+      values = gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
     }
 
   });

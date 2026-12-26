@@ -12,7 +12,8 @@
 #include <gtsam_points/types/frame_traits.hpp>
 #include <gtsam_points/factors/integrated_icp_factor.hpp>
 #include <gtsam_points/factors/impl/integrated_icp_factor_impl.hpp>
-#include <gtsam_points/optimizers/levenberg_marquardt_ext.hpp>
+#include <gtsam_points/optimizers/scan_matching.hpp>
+#include <gtsam/slam/PriorFactor.h>
 
 #include <glk/pointcloud_buffer.hpp>
 #include <guik/viewer/light_viewer.hpp>
@@ -67,12 +68,11 @@ int main(int argc, char** argv) {
   values.insert(1, gtsam::Pose3());   // Source pose initial guess
 
   // Create LM optimizer
-  gtsam_points::LevenbergMarquardtExtParams lm_params;
-  lm_params.set_verbose();
-  gtsam_points::LevenbergMarquardtOptimizerExt optimizer(graph, values, lm_params);
+  gtsam::LevenbergMarquardtParams lm_params;
+  lm_params.setVerbosityLM("SUMMARY");
 
   // Optimize
-  values = optimizer.optimize();
+  values = gtsam_points::optimize_scan_matching(graph, values, lm_params);
 
   // Visualization
   auto viewer = guik::LightViewer::instance();
