@@ -1,8 +1,8 @@
 # gtsam_points
 
-This fork of [gtsam_points](https://github.com/koide3/gtsam_points) provides point cloud factors for range-based SLAM with [GTSAM](https://gtsam.org/). The default branch, `develop`, uses GTSAM's Levenberg–Marquardt optimizer and iSAM2 directly.
+**Use [gtsam_points](https://github.com/koide3/gtsam_points) with a prebuilt GTSAM package.** This fork supports CPU ICP and GICP with iSAM2 and incremental fixed lag on stock GTSAM 4.3.0. You only need to build gtsam_points.
 
-**GTSAM requirement.** The LM scan matching examples and tests require `LevenbergMarquardtParams::recomputeError`. See [Install from source](#install-from-source) for the build instructions.
+[Installation](#installation) · [iSAM2 example](#incremental-icp-with-isam2-and-fixed-lag)
 
 [![DOI](https://zenodo.org/badge/819211095.svg)](https://zenodo.org/doi/10.5281/zenodo.13378351) [![Doc](https://img.shields.io/badge/API_list-Doxygen-blue)](https://koide3.github.io/gtsam_points/doc_cpp/index.html)
 
@@ -54,27 +54,7 @@ This fork of [gtsam_points](https://github.com/koide3/gtsam_points) provides poi
     Bundle adjustment factor based on EVM and EF optimal condition satisfaction [[10]](#BA_LSQ).
 
 
-## CPU scan matching with standard GTSAM
-
-ICP and GICP update correspondences during linearization. Even at the same pose, the new matches can change the cost. Set `recomputeError` to evaluate the current pose with the new matches before LM tests candidate poses.
-
-```cpp
-gtsam::LevenbergMarquardtParams params;
-params.recomputeError = true;
-gtsam::LevenbergMarquardtOptimizer optimizer(graph, initial, params);
-const auto result = optimizer.optimize();
-```
-
-One optimizer handles the entire solve. The option adds one nonlinear graph evaluation per outer iteration. All damping trials in that iteration share the same baseline.
-
-The [headless example](src/standard_scan_matching.cpp) estimates the source pose in the target frame from the bundled KITTI pair. It runs LM and iSAM2 independently, with separate factors because the factors cache correspondences. For iSAM2 it checks for relinearization on every update.
-
-Run these commands from the repository root after configuring the build.
-
-```sh
-cmake --build build --target standard_scan_matching
-./build/standard_scan_matching
-```
+## CPU scan matching
 
 ### Incremental ICP with iSAM2 and fixed lag
 
@@ -99,6 +79,10 @@ isam.update();  // Optional additional refinement
 For incremental fixed lag, use `gtsam::IncrementalFixedLagSmoother smoother(lag, params)`, supply timestamps in `smoother.update(graph, initial, timestamps)`, and call `smoother.update()` for additional refinement.
 
 An empty update gives iSAM2 another chance to relinearize. It does not guarantee a fresh search or convergence. Tune the relinearization threshold for your state variables and runtime budget. To skip searches for small relative motions, configure `set_correspondence_update_tolerance(angle_rad, translation_m)` on the factor before insertion. Nonlinear error values across updates may reflect different point pairs.
+
+### Optional LM examples
+
+The LM scan matching examples, including [standard_scan_matching](src/standard_scan_matching.cpp), and some demos and tests require a [custom GTSAM build](https://github.com/inuex35/gtsam/tree/feature/lm-recompute-error) with `LevenbergMarquardtParams::recomputeError`. This option lets LM compare poses using the same point correspondences after linearization. The default library build skips these targets.
 
 ### Migrating from the Ext optimizers
 
@@ -137,36 +121,21 @@ An empty update gives iSAM2 another chance to relinearize. It does not guarantee
 
 ## Installation
 
-### Install from source
-
-Use a GTSAM revision that includes `LevenbergMarquardtParams::recomputeError`. The commands below check for this option before building. If it is missing from upstream `develop`, use the [compatible GTSAM branch](https://github.com/inuex35/gtsam/tree/feature/lm-recompute-error) instead. Rebuild dependent binaries against the same GTSAM installation.
+With the GTSAM 4.3.0 development package installed, build and install gtsam_points.
 
 ```bash
-git clone --branch develop https://github.com/borglab/gtsam.git
-grep -q 'bool recomputeError' gtsam/gtsam/nonlinear/LevenbergMarquardtParams.h || (
-  git -C gtsam fetch https://github.com/inuex35/gtsam.git feature/lm-recompute-error &&
-  git -C gtsam switch --detach FETCH_HEAD
-)
-cmake -S gtsam -B gtsam/build -DCMAKE_BUILD_TYPE=Release \
-  -DGTSAM_BUILD_EXAMPLES_ALWAYS=OFF \
-  -DGTSAM_BUILD_TESTS=OFF \
-  -DGTSAM_BUILD_UNSTABLE=OFF \
-  -DGTSAM_BUILD_WITH_MARCH_NATIVE=OFF
-cmake --build gtsam/build --parallel 4
-sudo cmake --install gtsam/build
-
 git clone --branch develop https://github.com/inuex35/gtsam_points.git
 cd gtsam_points
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGTSAM_DIR="$PWD/../gtsam/build"
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel 4
 sudo cmake --install build
 ```
 
-To use an existing GTSAM build, set `GTSAM_DIR` to the directory containing its `GTSAMConfig.cmake`. The upstream PPA packages track upstream releases and may lack the changes in this fork.
+If CMake cannot find GTSAM, pass `-DGTSAM_DIR=/path/to/directory` pointing to the directory containing `GTSAMConfig.cmake`.
 
 ### Optional components
 
-Pass the following options when configuring gtsam_points.
+Before enabling demos, examples or the full test suite, see [Optional LM examples](#optional-lm-examples).
 
 | CMake option | Purpose |
 |---|---|
