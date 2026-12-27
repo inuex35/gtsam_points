@@ -2,7 +2,7 @@
 
 This fork of [gtsam_points](https://github.com/koide3/gtsam_points) provides point cloud factors for range-based SLAM with [GTSAM](https://gtsam.org/). The default branch, `develop`, uses GTSAM's Levenberg–Marquardt optimizer and iSAM2 directly.
 
-**GTSAM requirement.** The scan matching examples and tests require `LevenbergMarquardtParams::recomputeError`. See [Install from source](#install-from-source) for the build instructions.
+**GTSAM requirement.** The LM scan matching examples and tests require `LevenbergMarquardtParams::recomputeError`. See [Install from source](#install-from-source) for the build instructions.
 
 [![DOI](https://zenodo.org/badge/819211095.svg)](https://zenodo.org/doi/10.5281/zenodo.13378351) [![Doc](https://img.shields.io/badge/API_list-Doxygen-blue)](https://koide3.github.io/gtsam_points/doc_cpp/index.html)
 
@@ -75,6 +75,30 @@ Run these commands from the repository root after configuring the build.
 cmake --build build --target standard_scan_matching
 ./build/standard_scan_matching
 ```
+
+### Incremental ICP with iSAM2 and fixed lag
+
+CPU ICP and GICP work directly with stock GTSAM 4.3.0 in the incremental tests. Add each measurement once and keep the same solver. The factor updates its correspondences when iSAM2 calls its `linearize()` method.
+
+```cpp
+gtsam::ISAM2Params params;
+params.relinearizeSkip = 1;
+params.setRelinearizeThreshold(1e-6);  // Tight test setting
+gtsam::ISAM2 isam(params);
+
+isam.update(prior_graph, target_initial);  // Anchor the target pose.
+gtsam::NonlinearFactorGraph graph;
+graph.emplace_shared<gtsam_points::IntegratedICPFactor>(
+    target_key, source_key, target, source);
+gtsam::Values initial;
+initial.insert(source_key, initial_pose);
+isam.update(graph, initial);
+isam.update();  // Optional additional refinement
+```
+
+For incremental fixed lag, use `gtsam::IncrementalFixedLagSmoother smoother(lag, params)`, supply timestamps in `smoother.update(graph, initial, timestamps)`, and call `smoother.update()` for additional refinement.
+
+An empty update gives iSAM2 another chance to relinearize. It does not guarantee a fresh search or convergence. Tune the relinearization threshold for your state variables and runtime budget. To skip searches for small relative motions, configure `set_correspondence_update_tolerance(angle_rad, translation_m)` on the factor before insertion. Nonlinear error values across updates may reflect different point pairs.
 
 ### Migrating from the Ext optimizers
 
