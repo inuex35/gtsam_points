@@ -84,5 +84,9 @@ public:
 protected:
   bool is_binary;
   Eigen::Isometry3d fixed_target_pose;
+
+private:
+  /// Build the Hessian factor using the correspondences prepared by linearize().
+  gtsam::GaussianFactor::shared_ptr linearize_fixed(const Eigen::Isometry3d& delta) const;
 };
 }  // namespace gtsam_points
