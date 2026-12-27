@@ -31,14 +31,17 @@ void IntegratedMatchingCostFactor::print(const std::string& s, const gtsam::KeyF
 
 double IntegratedMatchingCostFactor::error(const gtsam::Values& values) const {
   Eigen::Isometry3d delta = calc_delta(values);
-  return evaluate(delta);
+  return 0.5 * evaluate(delta);
 }
 
 gtsam::GaussianFactor::shared_ptr IntegratedMatchingCostFactor::linearize(const gtsam::Values& values) const {
   Eigen::Isometry3d delta = calc_delta(values);
 
   update_correspondences(delta);
+  return linearize_fixed(delta);
+}
 
+gtsam::GaussianFactor::shared_ptr IntegratedMatchingCostFactor::linearize_fixed(const Eigen::Isometry3d& delta) const {
   Eigen::Matrix<double, 6, 6> H_target, H_source, H_target_source;
   Eigen::Matrix<double, 6, 1> b_target, b_source;
   double error = evaluate(delta, &H_target, &H_source, &H_target_source, &b_target, &b_source);

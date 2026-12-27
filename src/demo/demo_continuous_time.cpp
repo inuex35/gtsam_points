@@ -12,7 +12,7 @@
 #include <gtsam_points/factors/integrated_ct_icp_factor.hpp>
 #include <gtsam_points/factors/integrated_ct_gicp_factor.hpp>
 #include <gtsam_points/factors/experimental/continuous_time_icp_factor.hpp>
-#include <gtsam_points/optimizers/levenberg_marquardt_ext.hpp>
+#include "../scan_matching_lm.hpp"
 
 #include <glk/pointcloud_buffer.hpp>
 #include <glk/primitives/primitives.hpp>
@@ -161,10 +161,10 @@ public:
 
     graph.add(factor);
 
-    gtsam_points::LevenbergMarquardtExtParams lm_params;
-    lm_params.callback = [&](const gtsam_points::LevenbergMarquardtOptimizationStatus& status, const gtsam::Values& values) {
+    gtsam::LevenbergMarquardtParams lm_params;
+    auto on_step = [&](size_t iteration, const gtsam::Values& values) {
       auto viewer = guik::LightViewer::instance();
-      viewer->append_text(status.to_string());
+      viewer->append_text("Iteration " + std::to_string(iteration));
 
       // Calculate deskewed source points
       std::vector<Eigen::Vector4d> points;
@@ -203,8 +203,7 @@ public:
       });
     };
 
-    gtsam_points::LevenbergMarquardtOptimizerExt optimizer(graph, values, lm_params);
-    optimizer.optimize();
+    gtsam_points::demo::optimize_scan_matching(graph, values, lm_params, on_step);
   }
 
 private:

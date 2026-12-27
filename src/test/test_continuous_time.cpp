@@ -14,7 +14,7 @@
 #include <gtsam_points/features/covariance_estimation.hpp>
 #include <gtsam_points/factors/integrated_ct_icp_factor.hpp>
 #include <gtsam_points/factors/integrated_ct_gicp_factor.hpp>
-#include <gtsam_points/optimizers/levenberg_marquardt_ext.hpp>
+#include "../scan_matching_lm.hpp"
 
 struct ContinuousTimeFactorsTestBase : public testing::Test {
 public:
@@ -120,9 +120,8 @@ TEST_P(ContinuousTimeFactorTest, AlignmentTest) {
     gtsam::NonlinearFactorGraph graph;
     graph.add(factor);
 
-    gtsam_points::LevenbergMarquardtExtParams lm_params;
-    gtsam_points::LevenbergMarquardtOptimizerExt optimizer(graph, values, lm_params);
-    values = optimizer.optimize();
+    gtsam::LevenbergMarquardtParams lm_params;
+    values = gtsam_points::demo::optimize_scan_matching(graph, values, lm_params);
 
     auto corrected_source = factor->deskewed_source_points(values);
     gtsam_points::PointCloud::Ptr correcred(new gtsam_points::PointCloudCPU(corrected_source));

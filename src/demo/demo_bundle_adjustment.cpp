@@ -12,7 +12,7 @@
 #include <gtsam_points/types/point_cloud_cpu.hpp>
 #include <gtsam_points/factors/bundle_adjustment_factor_evm.hpp>
 #include <gtsam_points/factors/bundle_adjustment_factor_lsq.hpp>
-#include <gtsam_points/optimizers/levenberg_marquardt_ext.hpp>
+#include "lm_viewer.hpp"
 
 #include <glk/pointcloud_buffer.hpp>
 #include <glk/primitives/primitives.hpp>
@@ -192,13 +192,12 @@ public:
   }
 
   void run_optimization() {
-    gtsam_points::LevenbergMarquardtExtParams lm_params;
-    lm_params.callback = [this](const gtsam_points::LevenbergMarquardtOptimizationStatus& status, const gtsam::Values& values) {
-      guik::LightViewer::instance()->append_text(status.to_string());
+    gtsam::LevenbergMarquardtParams lm_params;
+    auto on_step = [this](size_t iteration, const gtsam::Values& values) {
+      guik::LightViewer::instance()->append_text("Iteration " + std::to_string(iteration));
       update_viewer(values);
     };
-    gtsam_points::LevenbergMarquardtOptimizerExt optimizer(graph, poses, lm_params);
-    poses = optimizer.optimize();
+    poses = gtsam_points::demo::optimize_with_viewer(graph, poses, lm_params, on_step);
   }
 
 private:

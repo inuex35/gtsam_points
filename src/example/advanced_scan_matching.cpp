@@ -13,7 +13,8 @@
 #include <gtsam_points/ann/ivox.hpp>
 #include <gtsam_points/types/point_cloud_cpu.hpp>
 #include <gtsam_points/factors/integrated_gicp_factor.hpp>
-#include <gtsam_points/optimizers/levenberg_marquardt_ext.hpp>
+#include "../scan_matching_lm.hpp"
+#include <gtsam/slam/PriorFactor.h>
 
 #include <glk/pointcloud_buffer.hpp>
 #include <glk/primitives/primitives.hpp>
@@ -72,11 +73,10 @@ int main(int argc, char** argv) {
       graph.add(icp_factor);
 
       // Optimize
-      gtsam_points::LevenbergMarquardtExtParams lm_params;
+      gtsam::LevenbergMarquardtParams lm_params;
       lm_params.setMaxIterations(20);
-      lm_params.set_verbose();
-      gtsam_points::LevenbergMarquardtOptimizerExt optimizer(graph, values, lm_params);
-      values = optimizer.optimize();
+      lm_params.setVerbosityLM("SUMMARY");
+      values = gtsam_points::demo::optimize_scan_matching(graph, values, lm_params);
 
       // Update the current pose
       T_world_lidar = values.at<gtsam::Pose3>(1);

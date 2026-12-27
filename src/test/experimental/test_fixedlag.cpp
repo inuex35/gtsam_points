@@ -8,9 +8,12 @@
 #include <gtsam/nonlinear/ExpressionFactor.h>
 #include <gtsam/nonlinear/Values.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
+#if __has_include(<gtsam/nonlinear/IncrementalFixedLagSmoother.h>)
+#include <gtsam/nonlinear/IncrementalFixedLagSmoother.h>
+#else
 #include <gtsam_unstable/nonlinear/IncrementalFixedLagSmoother.h>
+#endif
 
-#include <gtsam_points/optimizers/incremental_fixed_lag_smoother_ext.hpp>
 
 int main(int argc, char** argv) {
   std::ifstream ifs("/home/koide/isam2_update2.txt");
@@ -25,8 +28,7 @@ int main(int argc, char** argv) {
 
   gtsam::ISAM2Params isam2_params;
   isam2_params.relinearizeSkip = 1;
-  // gtsam::IncrementalFixedLagSmoother smoother(smoother_lag, isam2_params);
-  gtsam_points::IncrementalFixedLagSmootherExt smoother(smoother_lag, isam2_params);
+  gtsam::IncrementalFixedLagSmoother smoother(smoother_lag, isam2_params);
 
   std::string line;
   while(!ifs.eof() && std::getline(ifs, line) && !line.empty() ) {

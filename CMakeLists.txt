@@ -31,17 +31,7 @@ endif()
 
 find_package(Boost REQUIRED COMPONENTS graph filesystem)
 find_package(GTSAM 4.2 REQUIRED)
-find_package(GTSAM_UNSTABLE 4.2 REQUIRED)
 find_package(Eigen3 REQUIRED)
-
-# Set optimizer source paths based on GTSAM version
-if(GTSAM_VERSION VERSION_LESS "4.3")
-  set(GTSAM_POINTS_ISAM2_SRC_DIR "gtsam4.2/")
-  message(STATUS "Using ISAM2 sources for GTSAM4.2")
-else()
-  set(GTSAM_POINTS_ISAM2_SRC_DIR "")
-  message(STATUS "Using default ISAM2 sources")
-endif()
 
 if(BUILD_WITH_TBB)
   find_package(TBB REQUIRED)
@@ -203,13 +193,6 @@ add_library(gtsam_points SHARED
   src/gtsam_points/optimizers/linearization_hook.cpp
   src/gtsam_points/optimizers/linear_system_builder.cpp
   src/gtsam_points/optimizers/gaussian_factor_graph_solver.cpp
-  src/gtsam_points/optimizers/levenberg_marquardt_ext.cpp
-  src/gtsam_points/optimizers/levenberg_marquardt_optimization_status.cpp
-  src/gtsam_points/optimizers/${GTSAM_POINTS_ISAM2_SRC_DIR}isam2_ext.cpp
-  src/gtsam_points/optimizers/${GTSAM_POINTS_ISAM2_SRC_DIR}isam2_ext_impl.cpp
-  src/gtsam_points/optimizers/${GTSAM_POINTS_ISAM2_SRC_DIR}incremental_fixed_lag_smoother_ext.cpp
-  src/gtsam_points/optimizers/incremental_fixed_lag_smoother_ext_with_fallback.cpp
-  src/gtsam_points/optimizers/dogleg_optimizer_ext_impl.cpp
 )
 target_include_directories(gtsam_points PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -223,7 +206,6 @@ target_link_libraries(gtsam_points
   Boost::filesystem
   Eigen3::Eigen
   gtsam
-  gtsam_unstable
   $<TARGET_NAME_IF_EXISTS:TBB::tbb>
   $<TARGET_NAME_IF_EXISTS:OpenMP::OpenMP_CXX>
 )
@@ -274,7 +256,6 @@ if(BUILD_WITH_CUDA)
     Boost::boost
     Eigen3::Eigen
     gtsam
-    gtsam_unstable
     $<TARGET_NAME_IF_EXISTS:TBB::tbb>
     $<TARGET_NAME_IF_EXISTS:OpenMP::OpenMP_CXX>
   )
@@ -433,3 +414,7 @@ set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")
 set(CPACK_PACKAGE_VENDOR "k.koide")
 
 include(CPack)
+
+# Headless example using the standard GTSAM optimizers.
+add_executable(standard_scan_matching EXCLUDE_FROM_ALL src/standard_scan_matching.cpp)
+target_link_libraries(standard_scan_matching PRIVATE gtsam_points)
