@@ -21,7 +21,8 @@
 namespace {
 using namespace gtsam_points;
 using Clock = std::chrono::steady_clock;
-constexpr std::array<const char*, 3> names{"legacy", "snapshot", "stateless"};
+constexpr std::array<const char*, 9> names{"legacy", "snapshot", "stateless", "cert1", "cert4", "cert8", "cert16", "grid05", "grid10"};
+constexpr std::array<size_t, 4> counts{1,4,8,16};
 
 struct Options {
   std::string target = "data/kitti_00/000000.bin";
@@ -113,6 +114,7 @@ struct Result {
   size_t iterations = 0;
   double capped_cost = 0;
   gtsam::Pose3 pose;
+  size_t certified_initial=0, certified_final=0, source_points=0;
 };
 
 Result run(
@@ -125,8 +127,16 @@ Result run(
   Result result;
   auto setup_start = Clock::now();
   gtsam::NonlinearFactorGraph graph;
-  if (method == 2) {
-    graph.add(make_shared_ptr<StatelessICPFactor>(gtsam::Pose3::Identity(), 0, target, source, options.gate));
+  StatelessICPFactor::shared_ptr stateless;
+  if (method >= 2) {
+    if (method == 2) stateless = make_shared_ptr<StatelessICPFactor>(gtsam::Pose3::Identity(),0,target,source,options.gate);
+    else if (method>=7) stateless = make_shared_ptr<StatelessICPFactor>(gtsam::Pose3::Identity(),0,
+      std::make_shared<StatelessICPCloud>(target,StatelessICPCloud::GridOptions{method==7?0.5:1.0,8}),
+      std::make_shared<StatelessICPCloud>(source),options.gate);
+    else stateless = make_shared_ptr<StatelessICPFactor>(gtsam::Pose3::Identity(),0,
+      std::make_shared<StatelessICPCloud>(target),std::make_shared<StatelessICPCloud>(source),
+      options.gate,initial.at<gtsam::Pose3>(0),counts.at(method-3));
+    graph.add(stateless);
   } else {
     auto factor = make_shared_ptr<IntegratedICPFactor>(gtsam::Pose3::Identity(), 0, target, source);
     factor->set_max_correspondence_distance(options.gate);
@@ -140,7 +150,7 @@ Result run(
   params.errorTol = 0;
   const auto solve_start = Clock::now();
   gtsam::Values values;
-  if (method == 2) {
+  if (method >= 2) {
     gtsam::LevenbergMarquardtOptimizer optimizer(graph, initial, params);
     values = optimizer.optimize();
     result.iterations = optimizer.iterations();
@@ -156,6 +166,11 @@ Result run(
   result.pose = values.at<gtsam::Pose3>(0);
   // Evaluate every result using the same capped objective, outside timed region.
   result.capped_cost = evaluator.error(values);
+  if (stateless) {
+    result.source_points = source->size();
+    result.certified_initial = stateless->search_statistics(initial).certified;
+    result.certified_final = stateless->search_statistics(values).certified;
+  }
   return result;
 }
 
@@ -171,8 +186,14 @@ PhaseTimes measure_phases(
   // Separate fresh factor: these measurements cannot prime the timed solver's cache.
   PhaseTimes times;
   gtsam::NonlinearFactor::shared_ptr factor;
-  if (method == 2) {
-    factor = make_shared_ptr<StatelessICPFactor>(gtsam::Pose3::Identity(), 0, target, source, options.gate);
+  if (method >= 2) {
+    if (method == 2) factor = make_shared_ptr<StatelessICPFactor>(gtsam::Pose3::Identity(),0,target,source,options.gate);
+    else if (method>=7) factor = make_shared_ptr<StatelessICPFactor>(gtsam::Pose3::Identity(),0,
+      std::make_shared<StatelessICPCloud>(target,StatelessICPCloud::GridOptions{method==7?0.5:1.0,8}),
+      std::make_shared<StatelessICPCloud>(source),options.gate);
+    else factor = make_shared_ptr<StatelessICPFactor>(gtsam::Pose3::Identity(),0,
+      std::make_shared<StatelessICPCloud>(target),std::make_shared<StatelessICPCloud>(source),
+      options.gate,values.at<gtsam::Pose3>(0),counts.at(method-3));
   } else {
     auto prototype = make_shared_ptr<IntegratedICPFactor>(gtsam::Pose3::Identity(), 0, target, source);
     prototype->set_max_correspondence_distance(options.gate);
@@ -226,10 +247,10 @@ int main(int argc, char** argv) {
               << "Timing excludes file loading and common final evaluation; setup includes factor/KD-tree creation.\n";
 
     // One warm-up per method, followed by rotating-order measured trials.
-    std::array<std::vector<Result>, 3> results;
-    std::array<std::vector<PhaseTimes>, 3> phase_results;
+    std::array<std::vector<Result>, names.size()> results;
+    std::array<std::vector<PhaseTimes>, names.size()> phase_results;
     for (size_t trial = 0; trial <= options.repeats; ++trial) {
-      std::array<Result, 3> row;
+      std::array<Result, names.size()> row;
       for (size_t offset = 0; offset < names.size(); ++offset) {
         const size_t method = (trial + offset) % names.size();
         row[method] = run(method, options, target, source, initial, evaluator);
@@ -242,6 +263,9 @@ int main(int argc, char** argv) {
                   << " method=" << names[method]
                   << " setup_ms=" << result.setup_ms << " solve_ms=" << result.solve_ms
                   << " iterations=" << result.iterations << " capped_cost=" << result.capped_cost
+                  << " certified_initial=" << result.certified_initial
+                  << " certified_final=" << result.certified_final
+                  << " source_points=" << result.source_points
                   << " pose_logmap=[" << gtsam::Pose3::Logmap(result.pose).transpose() << "]"
                   << " delta_from_stateless_translation_m=" << relative.translation().norm()
                   << " delta_from_stateless_rotation_rad=" << gtsam::Rot3::Logmap(relative.rotation()).norm() << "\n";

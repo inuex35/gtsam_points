@@ -85,17 +85,22 @@ struct Edge {
   Key target, source;
   size_t index = 0;
   IntegratedICPFactor::shared_ptr prototype;
+  StatelessICPFactor::shared_ptr stateless;
 };
 
 struct Result {
   double prepare = 0, update = 0, estimate = 0, total = 0, cost = 0;
   size_t added = 0, replaced = 0, reeliminated = 0, recalculated = 0, updates = 0;
   std::vector<double> update_times, loop_times;
+  size_t certified_final=0, search_final=0;
   Values values;
 };
 
-Result run(const Data& data, bool snapshot, double threshold, bool evaluate_error,
-           int iterations) {
+Result run(const Data& data, size_t method, double threshold, bool evaluate_error,
+           int iterations, size_t cached_neighbors) {
+  const bool snapshot=method==0;
+  const bool certified=method==2;
+  const bool grid=method==3;
   ISAM2Params params;
   params.relinearizeSkip = 1;
   params.relinearizeThreshold = threshold;
@@ -108,6 +113,7 @@ Result run(const Data& data, bool snapshot, double threshold, bool evaluate_erro
 
   Result result;
   std::vector<Edge> edges;
+  std::vector<StatelessICPCloud::ConstPtr> shared(data.clouds.size());
   Values initial;
   initial.insert(0, data.initial[0]);
   NonlinearFactorGraph prior;
@@ -157,8 +163,17 @@ Result run(const Data& data, bool snapshot, double threshold, bool evaluate_erro
             add.push_back(edge.prototype->create_correspondence_factor(anchor));
             incoming.push_back(edges.size());
           } else {
-            add.push_back(make_shared_ptr<StatelessICPFactor>(
-                target,frame,data.clouds[target],data.clouds[frame],gate));
+            auto make_cloud=[&](Key k) {
+              return grid ? std::make_shared<StatelessICPCloud>(data.clouds[k],StatelessICPCloud::GridOptions{0.5,cached_neighbors}) :
+                std::make_shared<StatelessICPCloud>(data.clouds[k]);
+            };
+            if (!shared[target]) shared[target]=make_cloud(target);
+            if (!shared[frame]) shared[frame]=make_cloud(frame);
+            const std::optional<Pose3> hint=certified ?
+              std::optional<Pose3>(result.values.at<Pose3>(target).between(data.initial[frame])) : std::nullopt;
+            edge.stateless=make_shared_ptr<StatelessICPFactor>(
+                target,frame,shared[target],shared[frame],gate,hint,cached_neighbors);
+            add.push_back(edge.stateless);
           }
           edges.push_back(std::move(edge));
           ++result.added;
@@ -201,8 +216,15 @@ Result run(const Data& data, bool snapshot, double threshold, bool evaluate_erro
   // Common capped nearest-neighbor objective, independent of frozen matches.
   // It is evaluated outside the measured region and is not ground truth.
   for (const auto& edge : edges) {
-    StatelessICPFactor f(edge.target,edge.source,data.clouds[edge.target],data.clouds[edge.source],gate);
-    result.cost += f.error(result.values);
+    if (edge.stateless) {
+      result.cost += edge.stateless->error(result.values);
+      const auto stats=edge.stateless->search_statistics(result.values);
+      result.certified_final+=stats.certified;
+      result.search_final+=stats.tree_searches;
+    } else {
+      StatelessICPFactor f(edge.target,edge.source,data.clouds[edge.target],data.clouds[edge.source],gate);
+      result.cost += f.error(result.values);
+    }
   }
   if (!std::isfinite(result.cost)) throw std::runtime_error("non-finite result");
   return result;
@@ -222,39 +244,44 @@ double median(const std::vector<Result>& results, Getter get) {
   return n%2 ? xs[n/2] : 0.5*(xs[n/2-1]+xs[n/2]);
 }
 
-void compare(const Data& data, double threshold, bool error, int repeats, int iterations) {
-  std::array<std::vector<Result>,2> results;
+void compare(const Data& data, double threshold, bool error, int repeats, int iterations,
+             size_t cached_neighbors) {
+  constexpr std::array<const char*,4> names{"snapshot","shared-stateless","certified-stateless","grid-stateless"};
+  std::array<std::vector<Result>,names.size()> results;
   std::cout << "threshold=" << threshold << " evaluateNonlinearError=" << error << "\n";
   for (int trial=0; trial<=repeats; ++trial) {
-    std::array<Result,2> row;
-    for (int offset=0; offset<2; ++offset) {
-      int method=(offset+trial)%2;
-      row[method]=run(data,method==0,threshold,error,iterations);
+    std::array<Result,names.size()> row;
+    for (size_t offset=0; offset<names.size(); ++offset) {
+      size_t method=(offset+trial)%names.size();
+      row[method]=run(data,method,threshold,error,iterations,cached_neighbors);
+      std::cout << "finished trial=" << trial << " method=" << names[method] << " total_ms=" << row[method].total << std::endl;
     }
-    double maxT=0,maxR=0;
-    for (Key k=0;k<data.clouds.size();++k) {
-      auto diff=row[0].values.at<Pose3>(k).between(row[1].values.at<Pose3>(k));
-      maxT=std::max(maxT,diff.translation().norm());
-      maxR=std::max(maxR,Rot3::Logmap(diff.rotation()).norm());
-    }
-    for (int method=0;method<2;++method) {
+    for (size_t method=0;method<names.size();++method) {
       const auto& r=row[method];
-      std::cout << "trial=" << trial << " method=" << (method==0?"snapshot":"stateless")
+      double maxT=0,maxR=0;
+      for (Key k=0;k<data.clouds.size();++k) {
+        auto diff=row[0].values.at<Pose3>(k).between(r.values.at<Pose3>(k));
+        maxT=std::max(maxT,diff.translation().norm());
+        maxR=std::max(maxR,Rot3::Logmap(diff.rotation()).norm());
+      }
+      std::cout << "trial=" << trial << " method=" << names[method]
                 << " prepare_ms=" << r.prepare << " update_ms=" << r.update
                 << " estimate_ms=" << r.estimate << " total_ms=" << r.total
                 << " added=" << r.added << " replaced=" << r.replaced
                 << " reeliminated=" << r.reeliminated << " recalculated=" << r.recalculated
                 << " updates=" << r.updates
                 << " p95_update_ms=" << percentile(r.update_times,0.95)
-                << " p95_loop_insert_ms=" << percentile(r.loop_times,0.95) << " cost=" << r.cost
+                << " p95_loop_insert_ms=" << percentile(r.loop_times,0.95)
+                << " certified_final=" << r.certified_final << " tree_searches_final=" << r.search_final
+                << " cost=" << r.cost
                 << " max_pose_delta_m=" << maxT << " max_pose_delta_rad=" << maxR << "\n";
       if (trial) results[method].push_back(r);
     }
     std::cout.flush();
   }
-  for (int method=0;method<2;++method) {
+  for (size_t method=0;method<names.size();++method) {
     const auto& v=results[method];
-    std::cout << "median method=" << (method==0?"snapshot":"stateless")
+    std::cout << "median method=" << names[method]
               << " prepare_ms=" << median(v,[](const Result& r){return r.prepare;})
               << " update_ms=" << median(v,[](const Result& r){return r.update;})
               << " estimate_ms=" << median(v,[](const Result& r){return r.estimate;})
@@ -269,12 +296,14 @@ void compare(const Data& data, double threshold, bool error, int repeats, int it
 
 int main(int argc,char** argv) {
   try {
-    if (argc>6) throw std::invalid_argument("too many arguments");
+    if (argc>7) throw std::invalid_argument("too many arguments");
     const std::string directory=argc>1?argv[1]:"data/kitti_07_dump";
     const int repeats=argc>2?std::stoi(argv[2]):6;
     const int iterations=argc>3?std::stoi(argv[3]):5;
     if (repeats<1 || iterations<1) throw std::invalid_argument("positive repeats/iterations required");
     const auto data=load_data(directory);
+    const size_t cached_neighbors=argc>6?std::stoul(argv[6]):8;
+    if (cached_neighbors<1 || cached_neighbors>64) throw std::invalid_argument("cached_neighbors must be 1..64");
     const std::vector<double> thresholds=argc>4?std::vector<double>{std::stod(argv[4])}:std::vector<double>{0.0,0.01,0.1};
     const std::vector<bool> error_flags=argc>5?std::vector<bool>{std::stoi(argv[5])!=0}:std::vector<bool>{false,true};
     for (double t:thresholds) if (!(t>=0) || !std::isfinite(t)) throw std::invalid_argument("invalid threshold");
@@ -283,12 +312,12 @@ int main(int argc,char** argv) {
     for (const auto& targets:data.neighbors) edges+=targets.size();
     std::cout << std::setprecision(10) << data.clouds.size() << " KITTI frames, " << edges << " ICP edges, "
               << data.loop_edges << " reference-selected loop edges, gate=" << gate
-              << "m, repeats=" << repeats << " updates_per_frame=" << iterations << " total_points=" << points << "\n";
+              << "m, cached_neighbors=" << cached_neighbors << " repeats=" << repeats << " updates_per_frame=" << iterations << " total_points=" << points << "\n";
     for (double threshold:thresholds)
       for (bool error:error_flags)
-        compare(data,threshold,error,repeats,iterations);
+        compare(data,threshold,error,repeats,iterations,cached_neighbors);
   } catch(const std::exception& e) {
-    std::cerr << e.what() << "\nUsage: compare_scan_matching_isam2 [dataset_dir] [repeats] [updates_per_frame] [threshold] [evaluate_error_0_or_1]\n";
+    std::cerr << e.what() << "\nUsage: compare_scan_matching_isam2 [dataset_dir] [repeats] [updates_per_frame] [threshold] [evaluate_error_0_or_1] [cached_neighbors]\n";
     return 1;
   }
 }

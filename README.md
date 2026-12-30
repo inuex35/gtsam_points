@@ -85,8 +85,9 @@ auto result = lm.optimize();
 // Correspondences are recomputed whenever iSAM2 relinearizes the factor.
 ```
 
-This is a CPU point-to-point prototype. It incurs a nearest-neighbor query on
-every cost evaluation and currently accumulates serially. Large perturbations
+This is a CPU point-to-point prototype. It computes exact nearest neighbors on
+every cost evaluation and currently accumulates serially; optional immutable
+certificates can avoid the tree traversal. Large perturbations
 can leave all points outside the gate and the resulting objective is flat;
 good initialization or other factors are still necessary. iSAM2 retains its
 usual relinearization threshold and scheduling, so rematching is not forced
@@ -97,7 +98,7 @@ the nearest Euclidean neighbor does not necessarily minimize a plane or
 Mahalanobis residual, and GICP's rotated covariances also depend on the pose.
 Such extensions need their own objective and derivative definition.
 
-## Compare three CPU ICP approaches
+## Compare CPU ICP approaches
 
 Build the standalone CPU comparison (no visualization dependency), then run
 from the repository root:
@@ -111,14 +112,15 @@ OMP_NUM_THREADS=1 ./build/compare_scan_matching --stride 4 --gate 1 --iterations
 Optionally specify `--target` and `--source` as raw little-endian float32 XYZ
 files (three floats per point, no intensity). Defaults are the bundled
 two KITTI_00 scans. Methods are the legacy mutable correspondence demo,
-the immutable snapshot outer loop, and ordinary LM with `StatelessICPFactor`.
+the immutable snapshot outer loop, and ordinary LM with `StatelessICPFactor`
+without and with exact search certificates.
 All use identity initialization, identical sampled points, distance gate and
 iteration limit. Method order rotates, one warm-up is excluded, and the tool
 reports setup and solve times, actual iteration counts, common capped cost,
 final Pose3 logmap, pose differences relative to stateless, and median times.
 Optional phase medians separately show snapshot creation, linearization and
 error evaluation at the same initial pose. In legacy/snapshot evaluations
-the correspondences are fixed; stateless rematches during both evaluation
+the correspondences are fixed; stateless resolves exact matches during both evaluation
 and linearization, so phase times have different meanings.
 
 The methods do not necessarily optimize the same objective. The final capped
@@ -130,10 +132,10 @@ absolute accuracy. Timing depends on CPU, build flags and system load.
 
 The CPU-only incremental benchmark inserts five bundled KITTI_07 point clouds
 in order, with consecutive and skip-one binary ICP edges and a prior on the
-first pose. Both methods start from the same perturbed poses and use the same
+first pose. All methods start from the same perturbed poses and use the same
 distance gate and number of updates. The snapshot method replaces only factors
 incident to keys expected to relinearize (using the configured full scalar
-threshold check); the stateless method adds each factor once. Snapshot creation
+threshold check); stateless adds each factor once. Snapshot creation
 uses the next linearization point, including new keys. No marginalization is
 performed.
 
@@ -144,7 +146,7 @@ OMP_NUM_THREADS=1 ./build/compare_scan_matching_isam2 data/kitti_07_dump 6 5
 
 The optional positional arguments specify the dataset directory, measured
 repeats, and updates per frame. Each configuration runs one warm-up and
-alternates method order. It measures factor preparation, iSAM2 update,
+rotates method order. It measures factor preparation, iSAM2 update,
 estimate retrieval, replaced factors and re-eliminations at thresholds
 0, 0.01 and 0.1, with nonlinear error diagnostics disabled and enabled.
 Threshold zero forces relinearization at every update; nonzero thresholds
@@ -174,6 +176,69 @@ values, weak relative odometry and loop candidates; this is a controlled
 runtime experiment, **not** an independent SLAM accuracy test. The benchmark
 also prints the p95 per-update and loop insertion times. Dataset points
 are kept outside the repository.
+
+## Exact, immutable accelerated ICP
+
+```cpp
+auto target_data = std::make_shared<gtsam_points::StatelessICPCloud>(target);
+auto source_data = std::make_shared<gtsam_points::StatelessICPCloud>(source);
+// Share these objects with all factors that use the same point clouds.
+auto factor = gtsam_points::make_shared_ptr<gtsam_points::StatelessICPFactor>(
+    target_key, source_key, target_data, source_data, 1.0,
+    initial_target_pose.between(initial_source_pose), 8);
+graph.add(factor);
+```
+
+The optional relative-pose anchor and candidate count are numerical search
+hints, not extra variables, priors or fixed correspondences. Omit the
+anchor to use exact tree searches. A cloud owns a private copy of its
+coordinates and a search index; copies of a factor only share immutable data.
+For each source point, the certificate stores K nearest IDs and the distance
+to the (K+1)th neighbor at the anchor. If the query moves by D and the nearest
+of the stored candidates has distance b, then every other point is at least
+d_(K+1) - D away. When b is strictly below this bound (with a numerical
+margin), the selected candidate is the exact nearest neighbor. If not, the
+candidate distance provides a conservative upper bound for exact KD-tree
+search. Outliers retain their constant gate cost. Ties and uncertain
+bounds fall back to exact search. The certificate never changes, even
+when the optimizer relinearizes or evaluates a different state.
+
+The analytic calculation uses the relative pose once:
+J_s = R [hat(p), -I], J_t = -J_s Ad(T_rel^-1).
+Instead of forming each full Jacobian and all three Hessian blocks per
+point, the factor accumulates the source point moments and gradient,
+then maps the relative-pose Hessian into the two variable blocks.
+The same chain rule is valid for arbitrary residuals that depend only
+on the relative pose; GICP's pose-dependent metric and point-to-plane
+association objective need their own consistent derivatives.
+
+An alternative stores the exact candidate certificate at each occupied voxel
+cell center inside the shared target cloud, not at a factor's initial pose:
+```cpp
+auto target_data = std::make_shared<gtsam_points::StatelessICPCloud>(
+    target, gtsam_points::StatelessICPCloud::GridOptions{0.5, 8});
+```
+The same triangle-inequality proof applies to the query's displacement
+from that cell center. Empty cells and uncertified queries fall back to the
+tree; no nearest-neighbor approximation is involved. This shares the lookup
+table across all factors and avoids stale pose anchors. The grid has an
+upfront construction cost and extra memory; whether it helps depends on
+point density and motion. Anchor and grid certificates can also be combined.
+
+The batch comparison includes 1, 4, 8 and 16 nearest-candidate
+anchor certificates and spatial certificates with 0.5m and 1m cell sizes. It reports both setup time (including certificate creation)
+and exact objective agreement. iSAM2 compares snapshot, shared stateless,
+certified stateless, and grid stateless; an optional final argument sets the certificate
+size (default 8, shared grid cells 0.5m):
+
+```bash
+OMP_NUM_THREADS=1 ./build/compare_scan_matching --phase-times
+OMP_NUM_THREADS=1 ./build/compare_scan_matching_isam2 /tmp/kitti07-large 3 2 0.1 0 8
+```
+
+`certified_final` and `tree_searches_final` are measured in a separate final
+state evaluation, not mutable counters inside a factor or measurements of
+the actual optimizer's evaluation mix.
 
 ## License
 
