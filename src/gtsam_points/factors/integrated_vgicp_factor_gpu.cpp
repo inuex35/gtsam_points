@@ -14,6 +14,75 @@
 
 namespace gtsam_points {
 
+
+namespace {
+
+Eigen::Isometry3f snapshot_delta(const gtsam::KeyVector& keys, const Eigen::Isometry3f& fixed_target_pose,
+                                 const gtsam::Values& values) {
+  const gtsam::Pose3 source = values.at<gtsam::Pose3>(keys.back());
+  const gtsam::Pose3 target = keys.size() == 2 ? values.at<gtsam::Pose3>(keys.front()) :
+      gtsam::Pose3(fixed_target_pose.cast<double>().matrix());
+  return Eigen::Isometry3f((target.inverse() * source).matrix().cast<float>());
+}
+
+// This factor deliberately does not inherit NonlinearFactorGPU. Its device
+// data is read-only and it uses the ordinary GTSAM evaluation interface,
+// rather than the legacy batching hooks with a mutable correspondence cache.
+class FixedVGICPFactorGPU final : public gtsam::NonlinearFactor, public CorrespondenceSnapshotProvider {
+public:
+  FixedVGICPFactorGPU(const gtsam::KeyVector& keys, const Eigen::Isometry3f& fixed_target_pose,
+                     const GaussianVoxelMapGPU::ConstPtr& target, const PointCloud::ConstPtr& source,
+                     bool surface_validation, bool offloading, const gtsam::Values& values)
+      : gtsam::NonlinearFactor(keys), fixed_target_pose(fixed_target_pose), target(target), source(source),
+        surface_validation(surface_validation), offloading(offloading),
+        snapshot(std::make_shared<FrozenVGICPSnapshot>(
+            target, source, snapshot_delta(keys, fixed_target_pose, values), surface_validation, offloading)) {}
+
+  size_t dim() const override { return 6; }
+
+  gtsam::NonlinearFactor::shared_ptr clone() const override {
+    return gtsam::NonlinearFactor::shared_ptr(new FixedVGICPFactorGPU(*this));
+  }
+
+  bool supports_correspondence_snapshot() const override { return true; }
+
+  gtsam::NonlinearFactor::shared_ptr create_correspondence_snapshot(const gtsam::Values& values) const override {
+    return gtsam_points::make_shared_ptr<FixedVGICPFactorGPU>(
+        keys(), fixed_target_pose, target, source, surface_validation, offloading, values);
+  }
+
+  double error(const gtsam::Values& values) const override {
+    return 0.5 * snapshot->error(snapshot_delta(keys(), fixed_target_pose, values));
+  }
+
+  gtsam::GaussianFactor::shared_ptr linearize(const gtsam::Values& values) const override {
+    const LinearizedSystem6 l = snapshot->linearize(snapshot_delta(keys(), fixed_target_pose, values));
+    if (keys().size() == 2) {
+      return gtsam::GaussianFactor::shared_ptr(new gtsam::HessianFactor(
+          keys()[0], keys()[1], l.H_target.cast<double>(), l.H_target_source.cast<double>(),
+          -l.b_target.cast<double>(), l.H_source.cast<double>(), -l.b_source.cast<double>(), l.error));
+    }
+    return gtsam::GaussianFactor::shared_ptr(new gtsam::HessianFactor(
+        keys()[0], l.H_source.cast<double>(), -l.b_source.cast<double>(), l.error));
+  }
+
+private:
+  Eigen::Isometry3f fixed_target_pose;
+  GaussianVoxelMapGPU::ConstPtr target;  // Held for generating the next snapshot.
+  PointCloud::ConstPtr source;
+  bool surface_validation;
+  bool offloading;
+  std::shared_ptr<const FrozenVGICPSnapshot> snapshot;
+};
+
+}  // namespace
+
+gtsam::NonlinearFactor::shared_ptr IntegratedVGICPFactorGPU::create_correspondence_factor(const gtsam::Values& values) const {
+  return gtsam_points::make_shared_ptr<FixedVGICPFactorGPU>(
+      keys(), fixed_target_pose, target, source, derivatives->surface_validation_enabled(),
+      derivatives->offloading_enabled(), values);
+}
+
 IntegratedVGICPFactorGPU::IntegratedVGICPFactorGPU(
   gtsam::Key target_key,
   gtsam::Key source_key,

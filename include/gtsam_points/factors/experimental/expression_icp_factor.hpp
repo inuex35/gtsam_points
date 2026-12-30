@@ -7,6 +7,7 @@
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam_points/types/point_cloud.hpp>
 #include <gtsam_points/util/gtsam_migration.hpp>
+#include <gtsam_points/factors/correspondence_snapshot_provider.hpp>
 
 namespace gtsam_points {
 
@@ -16,7 +17,7 @@ class KdTree;
  * @brief ICP distance factor with GTSAM's expression capability
  *        This is experimental and may not be suitable for practical use
  */
-class ICPFactorExpr : public gtsam::NoiseModelFactor {
+class ICPFactorExpr : public gtsam::NoiseModelFactor, public CorrespondenceSnapshotProvider {
 public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 

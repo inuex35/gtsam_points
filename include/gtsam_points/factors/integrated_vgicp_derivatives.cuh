@@ -16,6 +16,20 @@ namespace gtsam_points {
 class LinearizedSystem6;
 class TempBufferManager;
 
+// Independent, read-only device-side representation of matching support and weights.
+class FrozenVGICPSnapshot {
+public:
+  FrozenVGICPSnapshot(const GaussianVoxelMapGPU::ConstPtr& target, const PointCloud::ConstPtr& source,
+                      const Eigen::Isometry3f& anchor, bool surface_validation, bool offloading);
+  ~FrozenVGICPSnapshot();
+  LinearizedSystem6 linearize(const Eigen::Isometry3f& value) const;
+  double error(const Eigen::Isometry3f& value) const;
+
+private:
+  class Impl;
+  std::unique_ptr<Impl> impl;
+};
+
 class IntegratedVGICPDerivatives {
 public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
@@ -37,6 +51,8 @@ public:
   void set_enable_surface_validation(bool enable) { enable_surface_validation = enable; }
 
   int get_num_inliers() const { return num_inliers; }
+  bool surface_validation_enabled() const { return enable_surface_validation; }
+  bool offloading_enabled() const { return enable_offloading; }
 
   void touch_points();
 

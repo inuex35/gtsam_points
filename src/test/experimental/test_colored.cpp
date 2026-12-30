@@ -10,7 +10,7 @@
 #include <gtsam_points/util/read_points.hpp>
 #include <gtsam_points/factors/integrated_gicp_factor.hpp>
 #include <gtsam_points/factors/integrated_colored_gicp_factor.hpp>
-#include "../../scan_matching_lm.hpp"
+#include <gtsam_points/registration/scan_matching.hpp>
 #include <gtsam_points/optimizers/gradient_descent.hpp>
 
 #include <glk/pointcloud_buffer.hpp>
@@ -125,7 +125,7 @@ int main(int argc, char** argv) {
     viewer->spin_until_click();
   };
 
-  values = gtsam_points::demo::optimize_scan_matching(graph, values, lm_params, on_step);
+  values = gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
 
   viewer->spin();
 
@@ -176,7 +176,7 @@ int main(int argc, char** argv) {
     viewer->spin_once();
   };
 
-  values = gtsam_points::demo::optimize_scan_matching(graph, values, lm_params, on_step);
+  values = gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
 
   viewer->spin();
   */

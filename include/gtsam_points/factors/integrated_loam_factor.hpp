@@ -5,6 +5,7 @@
 
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
+#include <array>
 #include <memory>
 #include <gtsam_points/util/gtsam_migration.hpp>
 #include <gtsam_points/types/point_cloud.hpp>
@@ -49,7 +50,13 @@ public:
     const std::shared_ptr<const SourceFrame>& source_edges,
     const std::shared_ptr<const SourceFrame>& source_planes);
 
+  IntegratedLOAMFactor_(const IntegratedLOAMFactor_& other);
   ~IntegratedLOAMFactor_();
+
+  bool supports_correspondence_snapshot() const override { return true; }
+  gtsam::NonlinearFactor::shared_ptr clone() const override {
+    return gtsam::NonlinearFactor::shared_ptr(new IntegratedLOAMFactor_(*this));
+  }
 
   virtual void print(const std::string& s = "", const gtsam::KeyFormatter& keyFormatter = gtsam::DefaultKeyFormatter) const override;
 
@@ -64,6 +71,7 @@ public:
 
 private:
   virtual void update_correspondences(const Eigen::Isometry3d& delta) const override;
+  void freeze_correspondences() override;
 
   virtual double evaluate(
     const Eigen::Isometry3d& delta,
@@ -109,19 +117,26 @@ public:
 
   ~IntegratedPointToPlaneFactor_();
 
+  bool supports_correspondence_snapshot() const override { return true; }
+  gtsam::NonlinearFactor::shared_ptr clone() const override {
+    return gtsam::NonlinearFactor::shared_ptr(new IntegratedPointToPlaneFactor_(*this));
+  }
+
   virtual void print(const std::string& s = "", const gtsam::KeyFormatter& keyFormatter = gtsam::DefaultKeyFormatter) const override;
 
   virtual size_t memory_usage() const override;
 
-  void set_num_threads(int n) { num_threads = n; }
-  void set_max_correspondence_distance(double dist) { max_correspondence_distance_sq = dist * dist; }
+  void set_num_threads(int n) { require_mutable_correspondences(); num_threads = n; }
+  void set_max_correspondence_distance(double dist) { require_mutable_correspondences(); max_correspondence_distance_sq = dist * dist; }
   void set_correspondence_update_tolerance(double angle, double trans) {
+    require_mutable_correspondences();
     correspondence_update_tolerance_rot = angle;
     correspondence_update_tolerance_trans = trans;
   }
 
 private:
   virtual void update_correspondences(const Eigen::Isometry3d& delta) const override;
+  void freeze_correspondences() override;
 
   virtual double evaluate(
     const Eigen::Isometry3d& delta,
@@ -140,8 +155,13 @@ private:
   // I'm unhappy to have mutable members...
   double correspondence_update_tolerance_rot;
   double correspondence_update_tolerance_trans;
-  mutable Eigen::Isometry3d last_correspondence_point;
+  mutable Eigen::Isometry3d last_correspondence_point = Eigen::Isometry3d::Identity();
+  mutable bool correspondences_ready = false;
   mutable std::vector<std::tuple<long, long, long>> correspondences;
+  // Own the matched geometry because an incremental target map can evict or
+  // change indexed points. Refreshed clones may reuse it under the tolerance.
+  mutable bool geometry_frozen = false;
+  mutable std::vector<std::array<Eigen::Vector4d, 3>> frozen_points;
 
   std::shared_ptr<const TargetFrame> target;
   std::shared_ptr<const SourceFrame> source;
@@ -171,19 +191,26 @@ public:
 
   ~IntegratedPointToEdgeFactor_();
 
+  bool supports_correspondence_snapshot() const override { return true; }
+  gtsam::NonlinearFactor::shared_ptr clone() const override {
+    return gtsam::NonlinearFactor::shared_ptr(new IntegratedPointToEdgeFactor_(*this));
+  }
+
   virtual void print(const std::string& s = "", const gtsam::KeyFormatter& keyFormatter = gtsam::DefaultKeyFormatter) const override;
 
   virtual size_t memory_usage() const override;
 
-  void set_num_threads(int n) { num_threads = n; }
-  void set_max_correspondence_distance(double dist) { max_correspondence_distance_sq = dist * dist; }
+  void set_num_threads(int n) { require_mutable_correspondences(); num_threads = n; }
+  void set_max_correspondence_distance(double dist) { require_mutable_correspondences(); max_correspondence_distance_sq = dist * dist; }
   void set_correspondence_update_tolerance(double angle, double trans) {
+    require_mutable_correspondences();
     correspondence_update_tolerance_rot = angle;
     correspondence_update_tolerance_trans = trans;
   }
 
 private:
   virtual void update_correspondences(const Eigen::Isometry3d& delta) const override;
+  void freeze_correspondences() override;
 
   virtual double evaluate(
     const Eigen::Isometry3d& delta,
@@ -202,8 +229,11 @@ private:
   // I'm unhappy to have mutable members...
   double correspondence_update_tolerance_rot;
   double correspondence_update_tolerance_trans;
-  mutable Eigen::Isometry3d last_correspondence_point;
+  mutable Eigen::Isometry3d last_correspondence_point = Eigen::Isometry3d::Identity();
+  mutable bool correspondences_ready = false;
   mutable std::vector<std::tuple<long, long>> correspondences;
+  mutable bool geometry_frozen = false;
+  mutable std::vector<std::array<Eigen::Vector4d, 2>> frozen_points;
 
   std::shared_ptr<const TargetFrame> target;
   std::shared_ptr<const SourceFrame> source;

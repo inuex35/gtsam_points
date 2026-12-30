@@ -6,6 +6,7 @@
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #include <memory>
+#include <optional>
 #include <gtsam_points/util/gtsam_migration.hpp>
 #include <gtsam_points/types/point_cloud.hpp>
 #include <gtsam_points/types/gaussian_voxelmap_cpu.hpp>
@@ -68,29 +69,37 @@ public:
   /// @brief Set the number of thread used for linearization of this factor.
   /// @note If your GTSAM is built with TBB, linearization is already multi-threaded
   ///       and setting n>1 can rather affect the processing speed.
-  void set_num_threads(int n) { num_threads = n; }
+  void set_num_threads(int n) { require_mutable_correspondences(); num_threads = n; }
 
   /// @brief Set the cache mode for fused covariance matrices (i.e., mahalanobis).
-  void set_fused_cov_cache_mode(FusedCovCacheMode mode) { mahalanobis_cache_mode = mode; }
+  void set_fused_cov_cache_mode(FusedCovCacheMode mode) { require_mutable_correspondences(); mahalanobis_cache_mode = mode; }
 
   /// @brief  Get the number of inlier points.
   /// @note   This function must be called after the factor is linearized.
   int num_inliers() const {
+    if (has_fixed_correspondences()) {
+      return std::count_if(frozen_voxels->begin(), frozen_voxels->end(), [](const auto& voxel) { return voxel.has_value(); });
+    }
     const int outliers = std::count(correspondences.begin(), correspondences.end(), nullptr);
     return correspondences.size() - outliers;
   }
 
   /// @brief Compute the fraction of inlier points that have correspondences fell in a voxel.
   /// @note  This function must be called after the factor is linearized.
-  double inlier_fraction() const { return num_inliers() / static_cast<double>(correspondences.size()); }
+  double inlier_fraction() const {
+    const auto count = has_fixed_correspondences() ? frozen_voxels->size() : correspondences.size();
+    return count ? num_inliers() / static_cast<double>(count) : 0.0;
+  }
 
   /// @brief Get the target voxelmap.
   const std::shared_ptr<const GaussianVoxelMapCPU>& get_target() const { return target_voxels; }
 
+  bool supports_correspondence_snapshot() const override { return true; }
   gtsam::NonlinearFactor::shared_ptr clone() const override { return gtsam::NonlinearFactor::shared_ptr(new IntegratedVGICPFactor_(*this)); }
 
 private:
   virtual void update_correspondences(const Eigen::Isometry3d& delta) const override;
+  void freeze_correspondences() override;
 
   virtual double evaluate(
     const Eigen::Isometry3d& delta,
@@ -105,7 +114,11 @@ private:
   FusedCovCacheMode mahalanobis_cache_mode;
 
   // I'm unhappy to have mutable members...
-  mutable Eigen::Isometry3d linearization_point;
+  mutable Eigen::Isometry3d linearization_point = Eigen::Isometry3d::Identity();
+  mutable bool correspondences_ready = false;
+  using FrozenVoxels = std::vector<std::optional<GaussianVoxel>>;
+  // Snapshots own the matched voxel values independently of the mutable map.
+  mutable std::shared_ptr<const FrozenVoxels> frozen_voxels;
   mutable std::vector<const GaussianVoxel*> correspondences;
   mutable std::vector<Eigen::Matrix4d> mahalanobis_full;
   mutable std::vector<Eigen::Matrix<float, 6, 1>> mahalanobis_compact;

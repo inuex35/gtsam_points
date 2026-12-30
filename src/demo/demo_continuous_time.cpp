@@ -13,6 +13,7 @@
 #include <gtsam_points/factors/integrated_ct_gicp_factor.hpp>
 #include <gtsam_points/factors/experimental/continuous_time_icp_factor.hpp>
 #include "../scan_matching_lm.hpp"
+#include <gtsam_points/registration/scan_matching.hpp>
 
 #include <glk/pointcloud_buffer.hpp>
 #include <glk/primitives/primitives.hpp>
@@ -203,7 +204,12 @@ public:
       });
     };
 
-    gtsam_points::demo::optimize_scan_matching(graph, values, lm_params, on_step);
+    const auto provider = gtsam_points::dynamic_pointer_cast<gtsam_points::CorrespondenceSnapshotProvider>(factor);
+    if (provider && provider->supports_correspondence_snapshot()) {
+      gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
+    } else {
+      gtsam_points::demo::optimize_scan_matching(graph, values, lm_params, on_step);
+    }
   }
 
 private:

@@ -4,6 +4,7 @@
 #include <gtsam_points/factors/integrated_colored_gicp_factor.hpp>
 
 #include <vector>
+#include <type_traits>
 #include <gtsam_points/config.hpp>
 #include <gtsam_points/ann/nearest_neighbor_search.hpp>
 #include <gtsam_points/util/parallelism.hpp>
@@ -94,13 +95,17 @@ void IntegratedColoredGICPFactor_<TargetFrame, SourceFrame, IntensityGradients>:
 
 template <typename TargetFrame, typename SourceFrame, typename IntensityGradients>
 size_t IntegratedColoredGICPFactor_<TargetFrame, SourceFrame, IntensityGradients>::memory_usage() const {
-  return sizeof(*this) + sizeof(long) * correspondences.capacity() + sizeof(Eigen::Matrix4d) * mahalanobis.capacity();
+  return sizeof(*this) + sizeof(long) * correspondences.capacity() + sizeof(FrozenTarget) * frozen_targets.capacity() + sizeof(Eigen::Matrix4d) * mahalanobis.capacity();
 }
 
 template <typename TargetFrame, typename SourceFrame, typename IntensityGradients>
 void IntegratedColoredGICPFactor_<TargetFrame, SourceFrame, IntensityGradients>::update_correspondences(const Eigen::Isometry3d& delta) const {
+  require_mutable_correspondences();
   bool do_update = true;
-  if (correspondences.size() == frame::size(*source) && (correspondence_update_tolerance_trans > 0.0 || correspondence_update_tolerance_rot > 0.0)) {
+  // Reuse correspondence indices for immutable PointCloud inputs. Generic
+  // target maps can invalidate their indices between snapshots, so search again.
+  if (correspondences_ready && (frozen_targets.empty() || std::is_same<TargetFrame, PointCloud>::value) &&
+      correspondences.size() == frame::size(*source) && (correspondence_update_tolerance_trans > 0.0 || correspondence_update_tolerance_rot > 0.0)) {
     Eigen::Isometry3d diff = delta.inverse() * last_correspondence_point;
     double diff_rot = Eigen::AngleAxisd(diff.linear()).angle();
     double diff_trans = diff.translation().norm();
@@ -156,6 +161,21 @@ void IntegratedColoredGICPFactor_<TargetFrame, SourceFrame, IntensityGradients>:
     abort();
 #endif
   }
+  correspondences_ready = true;
+}
+
+template <typename TargetFrame, typename SourceFrame, typename IntensityGradients>
+void IntegratedColoredGICPFactor_<TargetFrame, SourceFrame, IntensityGradients>::freeze_correspondences() {
+  frozen_targets.resize(correspondences.size());
+  for (size_t i = 0; i < correspondences.size(); ++i) {
+    const auto index = correspondences[i];
+    if (index < 0) continue;
+    auto& frozen = frozen_targets[i];
+    frozen.mean = frame::point(*target, index);
+    frozen.normal = frame::normal(*target, index);
+    frozen.gradient = frame::intensity_gradient(*target_gradients, index);
+    frozen.intensity = frame::intensity(*target, index);
+  }
 }
 
 template <typename TargetFrame, typename SourceFrame, typename IntensityGradients>
@@ -167,7 +187,7 @@ double IntegratedColoredGICPFactor_<TargetFrame, SourceFrame, IntensityGradients
   Eigen::Matrix<double, 6, 1>* b_target,
   Eigen::Matrix<double, 6, 1>* b_source) const {
   //
-  if (correspondences.size() != frame::size(*source)) {
+  if (!correspondences_ready || correspondences.size() != frame::size(*source)) {
     update_correspondences(delta);
   }
 
@@ -187,15 +207,13 @@ double IntegratedColoredGICPFactor_<TargetFrame, SourceFrame, IntensityGradients
 
     // source atributes
     const auto& mean_A = frame::point(*source, i);
-    const auto& cov_A = frame::cov(*source, i);
     const double intensity_A = frame::intensity(*source, i);
 
     // target attributes
-    const auto& mean_B = frame::point(*target, target_index);
-    const auto& cov_B = frame::cov(*target, target_index);
-    const auto& normal_B = frame::normal(*target, target_index);
-    const auto& gradient_B = frame::intensity_gradient(*target_gradients, target_index);
-    const double intensity_B = frame::intensity(*target, target_index);
+    const Eigen::Vector4d& mean_B = has_fixed_correspondences() ? frozen_targets[i].mean : frame::point(*target, target_index);
+    const Eigen::Vector4d& normal_B = has_fixed_correspondences() ? frozen_targets[i].normal : frame::normal(*target, target_index);
+    const Eigen::Vector4d& gradient_B = has_fixed_correspondences() ? frozen_targets[i].gradient : frame::intensity_gradient(*target_gradients, target_index);
+    const double intensity_B = has_fixed_correspondences() ? frozen_targets[i].intensity : frame::intensity(*target, target_index);
 
     const Eigen::Vector4d transed_A = delta * mean_A;
 

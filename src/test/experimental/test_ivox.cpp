@@ -10,7 +10,7 @@
 #include <gtsam_points/features/covariance_estimation.hpp>
 
 #include <gtsam_points/factors/integrated_loam_factor.hpp>
-#include "../../scan_matching_lm.hpp"
+#include <gtsam_points/registration/scan_matching.hpp>
 #include <gtsam/slam/PriorFactor.h>
 
 #include <glk/pointcloud_buffer.hpp>
@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
       lm_params.setMaxIterations(20);
       lm_params.setVerbosityLM("SUMMARY");
 
-      values = gtsam_points::demo::optimize_scan_matching(graph, values, lm_params);
+      values = gtsam_points::optimize_scan_matching(graph, values, lm_params);
 
       T_world_lidar = values.at<gtsam::Pose3>(1);
     }

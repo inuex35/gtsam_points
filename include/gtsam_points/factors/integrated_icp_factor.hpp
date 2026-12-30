@@ -109,6 +109,9 @@ public:
   bool supports_correspondence_snapshot() const override { return true; }
   gtsam::NonlinearFactor::shared_ptr clone() const override { return gtsam::NonlinearFactor::shared_ptr(new IntegratedICPFactor_(*this)); }
 
+protected:
+  void freeze_correspondences() override;
+
 private:
   virtual void update_correspondences(const Eigen::Isometry3d& delta) const override;
 
@@ -132,6 +135,8 @@ private:
   double correspondence_update_tolerance_trans;
   mutable Eigen::Isometry3d last_correspondence_point = Eigen::Isometry3d::Identity();
   mutable bool correspondences_ready = false;
+  struct FrozenTarget { Eigen::Vector4d mean; Eigen::Vector4d normal; };
+  mutable std::shared_ptr<const std::vector<FrozenTarget>> frozen_targets;
   mutable std::vector<long> correspondences;
 
   std::shared_ptr<const TargetFrame> target;

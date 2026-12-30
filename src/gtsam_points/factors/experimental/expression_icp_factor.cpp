@@ -62,7 +62,7 @@ gtsam::Point3_ ICPFactorExpr::calc_error() const {
 }
 
 // A class to hold a set of ICP factors
-class IntegratedICPFactorExpr : public gtsam::NonlinearFactor {
+class IntegratedICPFactorExpr : public gtsam::NonlinearFactor, public CorrespondenceSnapshotProvider {
 public:
   IntegratedICPFactorExpr(const gtsam::NonlinearFactorGraph::shared_ptr& graph) : gtsam::NonlinearFactor(graph->keys()), graph(graph) {}
 

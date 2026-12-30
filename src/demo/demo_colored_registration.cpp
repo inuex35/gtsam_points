@@ -10,7 +10,7 @@
 #include <gtsam_points/factors/integrated_icp_factor.hpp>
 #include <gtsam_points/factors/integrated_color_consistency_factor.hpp>
 #include <gtsam_points/factors/integrated_colored_gicp_factor.hpp>
-#include "../scan_matching_lm.hpp"
+#include <gtsam_points/registration/scan_matching.hpp>
 #include <gtsam_points/features/normal_estimation.hpp>
 #include <gtsam_points/features/covariance_estimation.hpp>
 
@@ -138,7 +138,7 @@ int main(int argc, char** argv) {
       };
 
       optimization_thread.join();
-      optimization_thread = std::thread([=] { gtsam_points::demo::optimize_scan_matching(graph, values, lm_params, on_step); });
+      optimization_thread = std::thread([=] { gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step); });
     }
   });
 

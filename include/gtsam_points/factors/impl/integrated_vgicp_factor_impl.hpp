@@ -92,11 +92,13 @@ void IntegratedVGICPFactor_<SourceFrame>::print(const std::string& s, const gtsa
 template <typename SourceFrame>
 size_t IntegratedVGICPFactor_<SourceFrame>::memory_usage() const {
   return sizeof(*this) + sizeof(const GaussianVoxel*) * correspondences.capacity() + sizeof(Eigen::Matrix4d) * mahalanobis_full.capacity() +
-         sizeof(Eigen::Matrix<float, 6, 1>) * mahalanobis_compact.capacity();
+         sizeof(Eigen::Matrix<float, 6, 1>) * mahalanobis_compact.capacity() + (frozen_voxels ? sizeof(std::optional<GaussianVoxel>) * frozen_voxels->capacity() : 0);
 }
 
 template <typename SourceFrame>
 void IntegratedVGICPFactor_<SourceFrame>::update_correspondences(const Eigen::Isometry3d& delta) const {
+  require_mutable_correspondences();
+  frozen_voxels.reset();
   linearization_point = delta;
   correspondences.resize(frame::size(*source));
 
@@ -169,6 +171,24 @@ void IntegratedVGICPFactor_<SourceFrame>::update_correspondences(const Eigen::Is
     abort();
 #endif
   }
+  correspondences_ready = true;
+}
+
+template <typename SourceFrame>
+void IntegratedVGICPFactor_<SourceFrame>::freeze_correspondences() {
+  // The map must remain unchanged during correspondence preparation, but the
+  // returned factor no longer relies on voxel pointers or their lifetimes.
+  auto voxels = std::make_shared<FrozenVoxels>();
+  voxels->reserve(correspondences.size());
+  for (const auto* voxel : correspondences) {
+    if (voxel) {
+      voxels->emplace_back(*voxel);
+    } else {
+      voxels->emplace_back(std::nullopt);
+    }
+  }
+  frozen_voxels = std::move(voxels);
+  correspondences.clear();
 }
 
 template <typename SourceFrame>
@@ -180,7 +200,9 @@ double IntegratedVGICPFactor_<SourceFrame>::evaluate(
   Eigen::Matrix<double, 6, 1>* b_target,
   Eigen::Matrix<double, 6, 1>* b_source) const {
   //
-  if (correspondences.size() != frame::size(*source)) {
+  const bool fixed = has_fixed_correspondences();
+  const auto count = fixed ? frozen_voxels->size() : correspondences.size();
+  if (!correspondences_ready || count != frame::size(*source)) {
     update_correspondences(delta);
   }
 
@@ -193,7 +215,7 @@ double IntegratedVGICPFactor_<SourceFrame>::evaluate(
                                Eigen::Matrix<double, 6, 6>* H_target_source,
                                Eigen::Matrix<double, 6, 1>* b_target,
                                Eigen::Matrix<double, 6, 1>* b_source) {
-    const auto& target_voxel = correspondences[i];
+    const auto* target_voxel = fixed ? ((*frozen_voxels)[i] ? &*(*frozen_voxels)[i] : nullptr) : correspondences[i];
     if (target_voxel == nullptr) {
       return 0.0;
     }

@@ -3,6 +3,7 @@
 #include <gtsam/linear/VectorValues.h>
 #include <gtsam/slam/PriorFactor.h>
 #include <gtsam_points/factors/integrated_icp_factor.hpp>
+#include <gtsam_points/ann/ivox.hpp>
 #include <gtsam_points/factors/integrated_gicp_factor.hpp>
 #include <gtsam_points/registration/scan_matching.hpp>
 #include <gtsam_points/types/point_cloud_cpu.hpp>
@@ -145,6 +146,43 @@ TEST(ImmutableScanMatching, BinaryFactor) {
   snapshot->linearize(moved);
   EXPECT_NEAR(snapshot->error(initial), 0.0, 1e-12);
   EXPECT_NEAR(snapshot->clone()->error(moved), e, 1e-12);
+}
+
+TEST(ImmutableScanMatching, MutableMapSnapshots) {
+  auto source = std::make_shared<PointCloudCPU>(std::vector<Vector4>{{.2, .2, .2, 1}, {2.2, .2, .2, 1}, {.2, 2.2, .2, 1}});
+  auto make_target = [&](double shift) {
+    std::vector<Vector4> pts;
+    for (size_t i = 0; i < source->size(); ++i) pts.push_back(source->points[i] + Vector4(shift, 0, 0, 0));
+    auto cloud = std::make_shared<PointCloudCPU>(pts);
+    Matrix4 cov = Matrix4::Zero();
+    cov.diagonal() << .3, .5, .7, 0;
+    cloud->add_covs(std::vector<Matrix4>(pts.size(), cov));
+    return cloud;
+  };
+  Matrix4 source_cov = Matrix4::Zero();
+  source_cov.diagonal() << .3, .5, .7, 0;
+  source->add_covs(std::vector<Matrix4>(source->size(), source_cov));
+  auto map = std::make_shared<iVox>(1.0);
+  map->insert(*make_target(.1));
+  IntegratedICPFactor_<iVox, PointCloud> icp(Pose3(), 0, map, source, map);
+  IntegratedGICPFactor_<iVox, PointCloud> gicp(Pose3(), 0, map, source, map);
+  gicp.set_fused_cov_cache_mode(FusedCovCacheMode::NONE);
+  icp.set_correspondence_update_tolerance(1.0, 1.0);
+  gicp.set_correspondence_update_tolerance(1.0, 1.0);
+  const auto first = icp.create_correspondence_factor(at_x(0));
+  const auto second = gicp.create_correspondence_factor(at_x(0));
+  const double e1 = first->error(at_x(0)), e2 = second->error(at_x(0));
+  ASSERT_GT(e1, 0.0);
+  ASSERT_GT(e2, 0.0);
+  map->clear();
+  map->insert(*make_target(.5));
+  EXPECT_DOUBLE_EQ(first->error(at_x(0)), e1);
+  EXPECT_DOUBLE_EQ(second->error(at_x(0)), e2);
+  EXPECT_GT(first->create_correspondence_factor(at_x(0))->error(at_x(0)), e1);
+  EXPECT_GT(second->create_correspondence_factor(at_x(0))->error(at_x(0)), e2);
+  map->clear();
+  EXPECT_DOUBLE_EQ(first->error(at_x(0)), e1);
+  EXPECT_DOUBLE_EQ(second->error(at_x(0)), e2);
 }
 
 TEST(ImmutableScanMatching, GraphReplacement) {

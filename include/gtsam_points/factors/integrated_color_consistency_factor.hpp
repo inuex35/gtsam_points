@@ -80,23 +80,28 @@ public:
   /// @brief Set the number of thread used for linearization of this factor.
   /// @note If your GTSAM is built with TBB, linearization is already multi-threaded
   ///       and setting n>1 can rather affect the processing speed.
-  void set_num_threads(int n) { num_threads = n; }
+  void set_num_threads(int n) { require_mutable_correspondences(); num_threads = n; }
 
   /// @brief Set the maximum distance between corresponding points.
   ///        Correspondences with distances larger than this will be rejected (i.e., correspondence trimming).
-  void set_max_correspondence_distance(double d) { max_correspondence_distance_sq = d * d; }
+  void set_max_correspondence_distance(double d) { require_mutable_correspondences(); max_correspondence_distance_sq = d * d; }
 
   /// @brief Set the weight for the photometric error term.
-  void set_photometric_term_weight(double w) { photometric_term_weight = w; }
+  void set_photometric_term_weight(double w) { require_mutable_correspondences(); photometric_term_weight = w; }
 
   /// @brief Correspondences are updated only when the displacement from the last update point is larger than these threshold values.
   /// @note  Default values are angle=trans=0 and correspondences are updated every linearization call.
   void set_correspondence_update_tolerance(double angle, double trans) {
+    require_mutable_correspondences();
     correspondence_update_tolerance_rot = angle;
     correspondence_update_tolerance_trans = trans;
   }
 
+  bool supports_correspondence_snapshot() const override { return true; }
+  gtsam::NonlinearFactor::shared_ptr clone() const override { return gtsam::NonlinearFactor::shared_ptr(new IntegratedColorConsistencyFactor_(*this)); }
+
 private:
+  void freeze_correspondences() override;
   virtual void update_correspondences(const Eigen::Isometry3d& delta) const override;
 
   virtual double evaluate(
@@ -119,8 +124,19 @@ private:
 
   double correspondence_update_tolerance_rot;
   double correspondence_update_tolerance_trans;
-  mutable Eigen::Isometry3d last_correspondence_point;
+  mutable Eigen::Isometry3d last_correspondence_point = Eigen::Isometry3d::Identity();
+  mutable bool correspondences_ready = false;
   mutable std::vector<long> correspondences;
+
+  // Matched photometric/geometry data are owned by a snapshot so evaluations do
+  // not dereference potentially expired or changed target map indices.
+  struct FrozenTarget {
+    Eigen::Vector4d mean = Eigen::Vector4d::Zero();
+    Eigen::Vector4d normal = Eigen::Vector4d::Zero();
+    Eigen::Vector4d gradient = Eigen::Vector4d::Zero();
+    double intensity = 0.0;
+  };
+  std::vector<FrozenTarget> frozen_targets;
 };
 
 using IntegratedColorConsistencyFactor = IntegratedColorConsistencyFactor_<>;

@@ -3,6 +3,7 @@
 
 #include <gtsam_points/factors/integrated_gicp_factor.hpp>
 
+#include <type_traits>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/linear/HessianFactor.h>
 #include <gtsam_points/config.hpp>
@@ -125,7 +126,7 @@ void IntegratedGICPFactor_<TargetFrame, SourceFrame>::print(const std::string& s
 template <typename TargetFrame, typename SourceFrame>
 size_t IntegratedGICPFactor_<TargetFrame, SourceFrame>::memory_usage() const {
   return sizeof(*this) + sizeof(long) * correspondences.capacity() + sizeof(Eigen::Matrix4d) * mahalanobis_full.capacity() +
-         sizeof(Eigen::Matrix<float, 6, 1>) * mahalanobis_compact.capacity();
+         sizeof(Eigen::Matrix<float, 6, 1>) * mahalanobis_compact.capacity() + (frozen_targets ? sizeof(FrozenTarget) * frozen_targets->capacity() : 0);
 }
 
 template <typename TargetFrame, typename SourceFrame>
@@ -134,7 +135,8 @@ void IntegratedGICPFactor_<TargetFrame, SourceFrame>::update_correspondences(con
   linearization_point = delta;
 
   bool do_update = true;
-  if (correspondences_ready && correspondences.size() == frame::size(*source) && (correspondence_update_tolerance_trans > 0.0 || correspondence_update_tolerance_rot > 0.0)) {
+  // A mutable target map can invalidate indices across snapshots.
+  if (!frozen_targets && correspondences_ready && correspondences.size() == frame::size(*source) && (correspondence_update_tolerance_trans > 0.0 || correspondence_update_tolerance_rot > 0.0)) {
     Eigen::Isometry3d diff = delta.inverse() * last_correspondence_point;
     double diff_rot = Eigen::AngleAxisd(diff.linear()).angle();
     double diff_trans = diff.translation().norm();
@@ -144,6 +146,7 @@ void IntegratedGICPFactor_<TargetFrame, SourceFrame>::update_correspondences(con
   }
 
   if (do_update) {
+    frozen_targets.reset();
     last_correspondence_point = delta;
   }
 
@@ -217,6 +220,23 @@ void IntegratedGICPFactor_<TargetFrame, SourceFrame>::update_correspondences(con
 }
 
 template <typename TargetFrame, typename SourceFrame>
+void IntegratedGICPFactor_<TargetFrame, SourceFrame>::freeze_correspondences() {
+  // Ordinary PointCloud inputs are shared as const, as before. For generic
+  // target maps, capture only the matched geometry before their indices change.
+  if constexpr (!std::is_same_v<TargetFrame, PointCloud>) {
+    auto points = std::make_shared<std::vector<FrozenTarget>>(correspondences.size());
+    for (size_t i = 0; i < correspondences.size(); ++i) {
+      const auto index = correspondences[i];
+      if (index < 0) continue;
+      auto& frozen = (*points)[i];
+      frozen.mean = frame::point(*target, index);
+      frozen.covariance = frame::cov(*target, index);
+    }
+    frozen_targets = std::move(points);
+  }
+}
+
+template <typename TargetFrame, typename SourceFrame>
 double IntegratedGICPFactor_<TargetFrame, SourceFrame>::evaluate(
   const Eigen::Isometry3d& delta,
   Eigen::Matrix<double, 6, 6>* H_target,
@@ -243,8 +263,8 @@ double IntegratedGICPFactor_<TargetFrame, SourceFrame>::evaluate(
 
     const auto& mean_A = frame::point(*source, i);
     const auto& cov_A = frame::cov(*source, i);
-    const auto& mean_B = frame::point(*target, target_index);
-    const auto& cov_B = frame::cov(*target, target_index);
+    const Eigen::Vector4d& mean_B = frozen_targets ? (*frozen_targets)[i].mean : frame::point(*target, target_index);
+    const Eigen::Matrix4d& cov_B = frozen_targets ? (*frozen_targets)[i].covariance : frame::cov(*target, target_index);
 
     const Eigen::Vector4d transed_mean_A = delta * mean_A;
     const Eigen::Vector4d residual = mean_B - transed_mean_A;

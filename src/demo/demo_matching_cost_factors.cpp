@@ -25,7 +25,7 @@
 #include <gtsam_points/factors/integrated_vgicp_factor.hpp>
 #include <gtsam_points/factors/integrated_vgicp_factor_gpu.hpp>
 #include <gtsam/nonlinear/ISAM2.h>
-#include "../scan_matching_lm.hpp"
+#include <gtsam_points/registration/scan_matching.hpp>
 
 #include <glk/thin_lines.hpp>
 #include <glk/pointcloud_buffer.hpp>
@@ -246,7 +246,7 @@ public:
         update_viewer(values);
       };
 
-      gtsam_points::demo::optimize_scan_matching(graph, poses, lm_params, on_step);
+      gtsam_points::optimize_scan_matching(graph, poses, lm_params, on_step);
     }
     // iSAM2 optimization
     else if (optimizer_types[optimizer_type] == std::string("ISAM2")) {

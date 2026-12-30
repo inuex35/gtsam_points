@@ -73,12 +73,13 @@ void IntegratedPointToPlaneFactor_<TargetFrame, SourceFrame>::print(const std::s
 
 template <typename TargetFrame, typename SourceFrame>
 size_t IntegratedPointToPlaneFactor_<TargetFrame, SourceFrame>::memory_usage() const {
-  return sizeof(*this) + sizeof(std::tuple<long, long, long>) * correspondences.capacity();
+  return sizeof(*this) + sizeof(std::tuple<long, long, long>) * correspondences.capacity() + sizeof(std::array<Eigen::Vector4d, 3>) * frozen_points.capacity();
 }
 
 template <typename TargetFrame, typename SourceFrame>
 void IntegratedPointToPlaneFactor_<TargetFrame, SourceFrame>::update_correspondences(const Eigen::Isometry3d& delta) const {
-  if (correspondences.size() == frame::size(*source) && (correspondence_update_tolerance_trans > 0.0 || correspondence_update_tolerance_rot > 0.0)) {
+  require_mutable_correspondences();
+  if (correspondences_ready && correspondences.size() == frame::size(*source) && (correspondence_update_tolerance_trans > 0.0 || correspondence_update_tolerance_rot > 0.0)) {
     Eigen::Isometry3d diff = delta.inverse() * last_correspondence_point;
     double diff_rot = Eigen::AngleAxisd(diff.linear()).angle();
     double diff_trans = diff.translation().norm();
@@ -88,6 +89,8 @@ void IntegratedPointToPlaneFactor_<TargetFrame, SourceFrame>::update_corresponde
   }
 
   last_correspondence_point = delta;
+  geometry_frozen = false;
+  frozen_points.clear();
   correspondences.resize(frame::size(*source));
 
   const auto perpoint_task = [&](int i) {
@@ -121,6 +124,25 @@ void IntegratedPointToPlaneFactor_<TargetFrame, SourceFrame>::update_corresponde
     abort();
 #endif
   }
+  correspondences_ready = true;
+}
+
+template <typename TargetFrame, typename SourceFrame>
+void IntegratedPointToPlaneFactor_<TargetFrame, SourceFrame>::freeze_correspondences() {
+  require_mutable_correspondences();
+  if (geometry_frozen) return;
+  frozen_points.resize(correspondences.size());
+  for (size_t i = 0; i < correspondences.size(); ++i) {
+    const auto& corr = correspondences[i];
+    if (std::get<0>(corr) < 0) {
+      frozen_points[i].fill(Eigen::Vector4d::Zero());
+      continue;
+    }
+    frozen_points[i][0] = frame::point(*target, std::get<0>(corr));
+    frozen_points[i][1] = frame::point(*target, std::get<1>(corr));
+    frozen_points[i][2] = frame::point(*target, std::get<2>(corr));
+  }
+  geometry_frozen = true;
 }
 
 template <typename TargetFrame, typename SourceFrame>
@@ -132,7 +154,7 @@ double IntegratedPointToPlaneFactor_<TargetFrame, SourceFrame>::evaluate(
   Eigen::Matrix<double, 6, 1>* b_target,
   Eigen::Matrix<double, 6, 1>* b_source) const {
   //
-  if (correspondences.size() != frame::size(*source)) {
+  if (!correspondences_ready || correspondences.size() != frame::size(*source)) {
     update_correspondences(delta);
   }
 
@@ -149,9 +171,9 @@ double IntegratedPointToPlaneFactor_<TargetFrame, SourceFrame>::evaluate(
     }
 
     const auto& x_i = frame::point(*source, i);
-    const auto& x_j = frame::point(*target, std::get<0>(target_indices));
-    const auto& x_l = frame::point(*target, std::get<1>(target_indices));
-    const auto& x_m = frame::point(*target, std::get<2>(target_indices));
+    const Eigen::Vector4d x_j = geometry_frozen ? frozen_points[i][0] : frame::point(*target, std::get<0>(target_indices));
+    const Eigen::Vector4d x_l = geometry_frozen ? frozen_points[i][1] : frame::point(*target, std::get<1>(target_indices));
+    const Eigen::Vector4d x_m = geometry_frozen ? frozen_points[i][2] : frame::point(*target, std::get<2>(target_indices));
 
     Eigen::Vector4d transed_x_i = delta * x_i;
     Eigen::Vector4d normal = Eigen::Vector4d::Zero();
@@ -233,7 +255,8 @@ IntegratedPointToEdgeFactor_<TargetFrame, SourceFrame>::~IntegratedPointToEdgeFa
 
 template <typename TargetFrame, typename SourceFrame>
 void IntegratedPointToEdgeFactor_<TargetFrame, SourceFrame>::update_correspondences(const Eigen::Isometry3d& delta) const {
-  if (correspondences.size() == frame::size(*source) && (correspondence_update_tolerance_trans > 0.0 || correspondence_update_tolerance_rot > 0.0)) {
+  require_mutable_correspondences();
+  if (correspondences_ready && correspondences.size() == frame::size(*source) && (correspondence_update_tolerance_trans > 0.0 || correspondence_update_tolerance_rot > 0.0)) {
     Eigen::Isometry3d diff = delta.inverse() * last_correspondence_point;
     double diff_rot = Eigen::AngleAxisd(diff.linear()).angle();
     double diff_trans = diff.translation().norm();
@@ -242,6 +265,8 @@ void IntegratedPointToEdgeFactor_<TargetFrame, SourceFrame>::update_corresponden
     }
   }
 
+  geometry_frozen = false;
+  frozen_points.clear();
   correspondences.resize(frame::size(*source));
   last_correspondence_point = delta;
 
@@ -276,6 +301,24 @@ void IntegratedPointToEdgeFactor_<TargetFrame, SourceFrame>::update_corresponden
     abort();
 #endif
   }
+  correspondences_ready = true;
+}
+
+template <typename TargetFrame, typename SourceFrame>
+void IntegratedPointToEdgeFactor_<TargetFrame, SourceFrame>::freeze_correspondences() {
+  require_mutable_correspondences();
+  if (geometry_frozen) return;
+  frozen_points.resize(correspondences.size());
+  for (size_t i = 0; i < correspondences.size(); ++i) {
+    const auto& corr = correspondences[i];
+    if (std::get<0>(corr) < 0) {
+      frozen_points[i].fill(Eigen::Vector4d::Zero());
+      continue;
+    }
+    frozen_points[i][0] = frame::point(*target, std::get<0>(corr));
+    frozen_points[i][1] = frame::point(*target, std::get<1>(corr));
+  }
+  geometry_frozen = true;
 }
 
 template <typename TargetFrame, typename SourceFrame>
@@ -293,7 +336,7 @@ void IntegratedPointToEdgeFactor_<TargetFrame, SourceFrame>::print(const std::st
 
 template <typename TargetFrame, typename SourceFrame>
 size_t IntegratedPointToEdgeFactor_<TargetFrame, SourceFrame>::memory_usage() const {
-  return sizeof(*this) + sizeof(std::tuple<long, long>) * correspondences.capacity();
+  return sizeof(*this) + sizeof(std::tuple<long, long>) * correspondences.capacity() + sizeof(std::array<Eigen::Vector4d, 2>) * frozen_points.capacity();
 }
 
 template <typename TargetFrame, typename SourceFrame>
@@ -305,7 +348,7 @@ double IntegratedPointToEdgeFactor_<TargetFrame, SourceFrame>::evaluate(
   Eigen::Matrix<double, 6, 1>* b_target,
   Eigen::Matrix<double, 6, 1>* b_source) const {
   //
-  if (correspondences.size() != frame::size(*source)) {
+  if (!correspondences_ready || correspondences.size() != frame::size(*source)) {
     update_correspondences(delta);
   }
 
@@ -322,8 +365,8 @@ double IntegratedPointToEdgeFactor_<TargetFrame, SourceFrame>::evaluate(
     }
 
     const auto& x_i = frame::point(*source, i);
-    const auto& x_j = frame::point(*target, std::get<0>(target_indices));
-    const auto& x_l = frame::point(*target, std::get<1>(target_indices));
+    const Eigen::Vector4d x_j = geometry_frozen ? frozen_points[i][0] : frame::point(*target, std::get<0>(target_indices));
+    const Eigen::Vector4d x_l = geometry_frozen ? frozen_points[i][1] : frame::point(*target, std::get<1>(target_indices));
 
     Eigen::Vector4d transed_x_i = delta * x_i;
 
@@ -406,6 +449,13 @@ IntegratedLOAMFactor_<TargetFrame, SourceFrame>::IntegratedLOAMFactor_(
 }
 
 template <typename TargetFrame, typename SourceFrame>
+IntegratedLOAMFactor_<TargetFrame, SourceFrame>::IntegratedLOAMFactor_(const IntegratedLOAMFactor_& other)
+: IntegratedMatchingCostFactor(other),
+  enable_correspondence_validation(other.enable_correspondence_validation),
+  edge_factor(new IntegratedPointToEdgeFactor_<TargetFrame, SourceFrame>(*other.edge_factor)),
+  plane_factor(new IntegratedPointToPlaneFactor_<TargetFrame, SourceFrame>(*other.plane_factor)) {}
+
+template <typename TargetFrame, typename SourceFrame>
 IntegratedLOAMFactor_<TargetFrame, SourceFrame>::~IntegratedLOAMFactor_() {}
 
 template <typename TargetFrame, typename SourceFrame>
@@ -425,27 +475,38 @@ size_t IntegratedLOAMFactor_<TargetFrame, SourceFrame>::memory_usage() const {
 
 template <typename TargetFrame, typename SourceFrame>
 void IntegratedLOAMFactor_<TargetFrame, SourceFrame>::set_num_threads(int n) {
+  require_mutable_correspondences();
   edge_factor->set_num_threads(n);
   plane_factor->set_num_threads(n);
 }
 
 template <typename TargetFrame, typename SourceFrame>
 void IntegratedLOAMFactor_<TargetFrame, SourceFrame>::set_max_correspondence_distance(double dist_edge, double dist_plane) {
+  require_mutable_correspondences();
   edge_factor->set_max_correspondence_distance(dist_edge);
   plane_factor->set_max_correspondence_distance(dist_plane);
 }
 
 template <typename TargetFrame, typename SourceFrame>
 void IntegratedLOAMFactor_<TargetFrame, SourceFrame>::set_enable_correspondence_validation(bool enable) {
+  require_mutable_correspondences();
   enable_correspondence_validation = enable;
 }
 
 template <typename TargetFrame, typename SourceFrame>
 void IntegratedLOAMFactor_<TargetFrame, SourceFrame>::update_correspondences(const Eigen::Isometry3d& delta) const {
+  require_mutable_correspondences();
   edge_factor->update_correspondences(delta);
   plane_factor->update_correspondences(delta);
 
   validate_correspondences();
+}
+
+template <typename TargetFrame, typename SourceFrame>
+void IntegratedLOAMFactor_<TargetFrame, SourceFrame>::freeze_correspondences() {
+  require_mutable_correspondences();
+  edge_factor->freeze_correspondences();
+  plane_factor->freeze_correspondences();
 }
 
 template <typename TargetFrame, typename SourceFrame>
@@ -458,6 +519,13 @@ double IntegratedLOAMFactor_<TargetFrame, SourceFrame>::evaluate(
   Eigen::Matrix<double, 6, 1>* b_source) const {
   //
 
+  if (has_fixed_correspondences() &&
+      (!edge_factor->correspondences_ready || edge_factor->correspondences.size() != frame::size(*edge_factor->source) ||
+       !plane_factor->correspondences_ready || plane_factor->correspondences.size() != frame::size(*plane_factor->source))) {
+    // The component factors are private and owned by this snapshot. Do not
+    // allow their legacy lazy matching path to mutate a published composite.
+    require_mutable_correspondences();
+  }
   double error = edge_factor->evaluate(delta, H_target, H_source, H_target_source, b_target, b_source);
 
   if (H_target && H_source && H_target_source && b_target && b_source) {
@@ -479,24 +547,27 @@ double IntegratedLOAMFactor_<TargetFrame, SourceFrame>::evaluate(
 
 template <typename TargetFrame, typename SourceFrame>
 void IntegratedLOAMFactor_<TargetFrame, SourceFrame>::set_correspondence_update_tolerance(double angle, double trans) {
+  require_mutable_correspondences();
   plane_factor->set_correspondence_update_tolerance(angle, trans);
   edge_factor->set_correspondence_update_tolerance(angle, trans);
 }
 
 template <typename TargetFrame, typename SourceFrame>
 void IntegratedLOAMFactor_<TargetFrame, SourceFrame>::validate_correspondences() const {
+  require_mutable_correspondences();
   if (!enable_correspondence_validation) {
     return;
   }
 
   // Validate edge correspondences
-  for (auto& corr : edge_factor->correspondences) {
+  for (size_t i = 0; i < edge_factor->correspondences.size(); ++i) {
+    auto& corr = edge_factor->correspondences[i];
     if (std::get<0>(corr) < 0) {
       continue;
     }
 
-    const auto& pt1 = frame::point(*edge_factor->target, std::get<0>(corr));
-    const auto& pt2 = frame::point(*edge_factor->target, std::get<1>(corr));
+    const Eigen::Vector4d pt1 = edge_factor->geometry_frozen ? edge_factor->frozen_points[i][0] : frame::point(*edge_factor->target, std::get<0>(corr));
+    const Eigen::Vector4d pt2 = edge_factor->geometry_frozen ? edge_factor->frozen_points[i][1] : frame::point(*edge_factor->target, std::get<1>(corr));
 
     const double v_theta1 = std::atan2(pt1.z(), pt1.template head<2>().norm());
     const double v_theta2 = std::atan2(pt2.z(), pt2.template head<2>().norm());
@@ -508,14 +579,15 @@ void IntegratedLOAMFactor_<TargetFrame, SourceFrame>::validate_correspondences()
   }
 
   // Validate plane correspondences
-  for (auto& corr : plane_factor->correspondences) {
+  for (size_t i = 0; i < plane_factor->correspondences.size(); ++i) {
+    auto& corr = plane_factor->correspondences[i];
     if (std::get<0>(corr) < 0) {
       continue;
     }
 
-    const auto& pt1 = frame::point(*plane_factor->target, std::get<0>(corr));
-    const auto& pt2 = frame::point(*plane_factor->target, std::get<1>(corr));
-    const auto& pt3 = frame::point(*plane_factor->target, std::get<2>(corr));
+    const Eigen::Vector4d pt1 = plane_factor->geometry_frozen ? plane_factor->frozen_points[i][0] : frame::point(*plane_factor->target, std::get<0>(corr));
+    const Eigen::Vector4d pt2 = plane_factor->geometry_frozen ? plane_factor->frozen_points[i][1] : frame::point(*plane_factor->target, std::get<1>(corr));
+    const Eigen::Vector4d pt3 = plane_factor->geometry_frozen ? plane_factor->frozen_points[i][2] : frame::point(*plane_factor->target, std::get<2>(corr));
 
     const double v_theta1 = std::atan2(pt1.z(), pt1.template head<2>().norm());
     const double v_theta2 = std::atan2(pt2.z(), pt2.template head<2>().norm());

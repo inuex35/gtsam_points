@@ -14,7 +14,7 @@
 
 #include <gtsam_points/types/point_cloud_cpu.hpp>
 #include <gtsam_points/factors/integrated_loam_factor.hpp>
-#include "../scan_matching_lm.hpp"
+#include <gtsam_points/registration/scan_matching.hpp>
 #include <gtsam_points/util/read_points.hpp>
 #include <gtsam_points/util/parallelism.hpp>
 
@@ -104,7 +104,7 @@ public:
   void test_graph(const gtsam::NonlinearFactorGraph& graph, const gtsam::Values& values, const std::string& note = "") {
     gtsam::LevenbergMarquardtParams lm_params;
     lm_params.setRelativeErrorTol(1e-4);
-    gtsam::Values result = gtsam_points::demo::optimize_scan_matching(graph, values, lm_params);
+    gtsam::Values result = gtsam_points::optimize_scan_matching(graph, values, lm_params);
 
     bool is_first = true;
     gtsam::Pose3 delta;

@@ -10,13 +10,14 @@
 #include <gtsam/inference/Key.h>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam_points/util/gtsam_migration.hpp>
+#include <gtsam_points/factors/correspondence_snapshot_provider.hpp>
 
 namespace gtsam_points {
 
 /**
  * @brief Abstraction of LSQ-based scan matching constraints between point clouds
  */
-class IntegratedMatchingCostFactor : public gtsam::NonlinearFactor {
+class IntegratedMatchingCostFactor : public gtsam::NonlinearFactor, public CorrespondenceSnapshotProvider {
 public:
   using shared_ptr = gtsam_points::shared_ptr<IntegratedMatchingCostFactor>;
 
@@ -47,13 +48,17 @@ public:
   virtual gtsam::GaussianFactor::shared_ptr linearize(const gtsam::Values& values) const override;
 
   /// Whether this factor supports constructing a fixed-correspondence snapshot.
-  virtual bool supports_correspondence_snapshot() const { return false; }
+  bool supports_correspondence_snapshot() const override { return false; }
 
   /// Create a new factor with correspondences and weights evaluated at values.
   /// This factor is not modified. The returned factor is frozen; calls to error()
   /// and linearize() do not update its correspondences. Point clouds and search
   /// structures are shared and must remain unchanged while a snapshot is in use.
   shared_ptr create_correspondence_factor(const gtsam::Values& values) const;
+
+  gtsam::NonlinearFactor::shared_ptr create_correspondence_snapshot(const gtsam::Values& values) const override {
+    return create_correspondence_factor(values);
+  }
 
   bool has_fixed_correspondences() const { return fixed_correspondences_; }
 
@@ -95,6 +100,9 @@ public:
 protected:
   /// Guard changes to a prepared snapshot, including updates through a base pointer.
   void require_mutable_correspondences() const;
+
+  /// Copy any externally owned matched data into the new snapshot before freezing.
+  virtual void freeze_correspondences() {}
 
   bool is_binary;
   Eigen::Isometry3d fixed_target_pose;

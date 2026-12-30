@@ -9,7 +9,7 @@
 #include <gtsam_points/ann/intensity_kdtree.hpp>
 #include <gtsam_points/types/point_cloud_cpu.hpp>
 #include <gtsam_points/factors/integrated_colored_gicp_factor.hpp>
-#include "../scan_matching_lm.hpp"
+#include <gtsam_points/registration/scan_matching.hpp>
 #include <gtsam_points/util/parallelism.hpp>
 #include <gtsam_points/features/normal_estimation.hpp>
 #include <gtsam_points/features/covariance_estimation.hpp>
@@ -70,7 +70,7 @@ public:
 
     gtsam::LevenbergMarquardtParams lm_params;
     lm_params.setMaxIterations(30);
-    values = gtsam_points::demo::optimize_scan_matching(graph, values, lm_params);
+    values = gtsam_points::optimize_scan_matching(graph, values, lm_params);
 
     Eigen::Isometry3d estimated((values.at<gtsam::Pose3>(0).inverse() * values.at<gtsam::Pose3>(1)).matrix());
     Eigen::Isometry3d error = estimated * delta;
@@ -87,7 +87,7 @@ public:
     graph.erase(graph.begin() + 1);
     graph.emplace_shared<gtsam::PriorFactor<gtsam::Pose3>>(1, gtsam::Pose3::Identity(), gtsam::noiseModel::Isotropic::Precision(6, 1e6));
 
-    values = gtsam_points::demo::optimize_scan_matching(graph, values, lm_params);
+    values = gtsam_points::optimize_scan_matching(graph, values, lm_params);
 
     estimated = Eigen::Isometry3d((values.at<gtsam::Pose3>(0).inverse() * values.at<gtsam::Pose3>(1)).matrix());
     error = estimated * delta;

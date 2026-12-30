@@ -53,6 +53,9 @@ public:
   virtual void print(const std::string& s = "", const gtsam::KeyFormatter& keyFormatter = gtsam::DefaultKeyFormatter) const override;
 
   virtual size_t memory_usage() const override;
+  gtsam::NonlinearFactor::shared_ptr clone() const override {
+    return gtsam::NonlinearFactor::shared_ptr(new IntegratedCT_GICPFactor_(*this));
+  }
 
   virtual double error(const gtsam::Values& values) const override;
   virtual gtsam::GaussianFactor::shared_ptr linearize(const gtsam::Values& values) const override;

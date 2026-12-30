@@ -62,10 +62,9 @@ size_t IntegratedCT_GICPFactor_<TargetFrame, SourceFrame>::memory_usage() const 
 
 template <typename TargetFrame, typename SourceFrame>
 double IntegratedCT_GICPFactor_<TargetFrame, SourceFrame>::error(const gtsam::Values& values) const {
-  this->update_poses(values);
-  if (this->correspondences.size() != frame::size(*this->source)) {
-    this->update_correspondences();
-  }
+  typename IntegratedCT_ICPFactor_<TargetFrame, SourceFrame>::PoseCache local;
+  this->prepare_evaluation(values, local, false);
+  const auto& poses = this->fixed_correspondences_ ? local.poses : this->source_poses;
 
   const auto perpoint_task = [&](
                                int i,
@@ -80,10 +79,10 @@ double IntegratedCT_GICPFactor_<TargetFrame, SourceFrame>::error(const gtsam::Va
     }
 
     const int time_index = this->time_indices[i];
-    const Eigen::Isometry3d pose(this->source_poses[time_index].matrix());
+    const Eigen::Isometry3d pose(poses[time_index].matrix());
 
     const auto& source_pt = frame::point(*this->source, i);
-    const auto& target_pt = frame::point(*this->target, target_index);
+    const auto target_pt = this->matched_point(i);
 
     const Eigen::Vector4d transed_source_pt = pose * source_pt;
     const Eigen::Vector4d residual = transed_source_pt - target_pt;
@@ -93,16 +92,19 @@ double IntegratedCT_GICPFactor_<TargetFrame, SourceFrame>::error(const gtsam::Va
   };
 
   if (is_omp_default() || this->num_threads == 1) {
-    return scan_matching_reduce_omp(perpoint_task, frame::size(*this->source), this->num_threads, nullptr, nullptr, nullptr, nullptr, nullptr);
+    return (this->fixed_correspondences_ ? 0.5 : 1.0) * scan_matching_reduce_omp(perpoint_task, frame::size(*this->source), this->num_threads, nullptr, nullptr, nullptr, nullptr, nullptr);
   } else {
-    return scan_matching_reduce_tbb(perpoint_task, frame::size(*this->source), nullptr, nullptr, nullptr, nullptr, nullptr);
+    return (this->fixed_correspondences_ ? 0.5 : 1.0) * scan_matching_reduce_tbb(perpoint_task, frame::size(*this->source), nullptr, nullptr, nullptr, nullptr, nullptr);
   }
 }
 
 template <typename TargetFrame, typename SourceFrame>
 gtsam::GaussianFactor::shared_ptr IntegratedCT_GICPFactor_<TargetFrame, SourceFrame>::linearize(const gtsam::Values& values) const {
-  this->update_poses(values);
-  this->update_correspondences();
+  typename IntegratedCT_ICPFactor_<TargetFrame, SourceFrame>::PoseCache local;
+  this->prepare_evaluation(values, local, true);
+  const auto& poses = this->fixed_correspondences_ ? local.poses : this->source_poses;
+  const auto& derivatives_t0 = this->fixed_correspondences_ ? local.derivatives_t0 : this->pose_derivatives_t0;
+  const auto& derivatives_t1 = this->fixed_correspondences_ ? local.derivatives_t1 : this->pose_derivatives_t1;
 
   const auto perpoint_task = [&](
                                int i,
@@ -118,12 +120,12 @@ gtsam::GaussianFactor::shared_ptr IntegratedCT_GICPFactor_<TargetFrame, SourceFr
 
     const int time_index = this->time_indices[i];
 
-    const Eigen::Isometry3d pose(this->source_poses[time_index].matrix());
-    const auto& H_pose_0 = this->pose_derivatives_t0[time_index];
-    const auto& H_pose_1 = this->pose_derivatives_t1[time_index];
+    const Eigen::Isometry3d pose(poses[time_index].matrix());
+    const auto& H_pose_0 = derivatives_t0[time_index];
+    const auto& H_pose_1 = derivatives_t1[time_index];
 
     const auto& source_pt = frame::point(*this->source, i);
-    const auto& target_pt = frame::point(*this->target, target_index);
+    const auto target_pt = this->matched_point(i);
 
     gtsam::Matrix46 H_transed_pose = gtsam::Matrix46::Zero();
     H_transed_pose.block<3, 3>(0, 0) = pose.linear() * -gtsam::SO3::Hat(source_pt.template head<3>());
@@ -169,6 +171,7 @@ gtsam::GaussianFactor::shared_ptr IntegratedCT_GICPFactor_<TargetFrame, SourceFr
 
 template <typename TargetFrame, typename SourceFrame>
 void IntegratedCT_GICPFactor_<TargetFrame, SourceFrame>::update_correspondences() const {
+  this->require_mutable_correspondences();
   this->correspondences.resize(frame::size(*this->source));
   this->mahalanobis.resize(frame::size(*this->source));
 

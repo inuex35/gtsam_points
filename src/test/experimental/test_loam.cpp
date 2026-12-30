@@ -4,7 +4,7 @@
 
 #include <gtsam/slam/PriorFactor.h>
 #include <gtsam_points/factors/integrated_loam_factor.hpp>
-#include "../../scan_matching_lm.hpp"
+#include <gtsam_points/registration/scan_matching.hpp>
 
 #include <glk/pointcloud_buffer.hpp>
 #include <guik/viewer/light_viewer.hpp>
@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
     drawable.first->add<Eigen::Matrix4f>("model_matrix", values.at<gtsam::Pose3>(1).matrix().cast<float>());
     viewer->spin_until_click();
   };
-  values = gtsam_points::demo::optimize_scan_matching(graph, values, lm_params, on_step);
+  values = gtsam_points::optimize_scan_matching(graph, values, lm_params, on_step);
 
   return 0;
 }

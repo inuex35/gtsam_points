@@ -3,6 +3,7 @@
 
 #include <gtsam_points/factors/integrated_icp_factor.hpp>
 
+#include <type_traits>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/linear/HessianFactor.h>
 #include <gtsam_points/config.hpp>
@@ -121,14 +122,15 @@ void IntegratedICPFactor_<TargetFrame, SourceFrame>::print(const std::string& s,
 
 template <typename TargetFrame, typename SourceFrame>
 size_t IntegratedICPFactor_<TargetFrame, SourceFrame>::memory_usage() const {
-  return sizeof(*this) + sizeof(long) * correspondences.capacity();
+  return sizeof(*this) + sizeof(long) * correspondences.capacity() + (frozen_targets ? sizeof(FrozenTarget) * frozen_targets->capacity() : 0);
 }
 
 template <typename TargetFrame, typename SourceFrame>
 void IntegratedICPFactor_<TargetFrame, SourceFrame>::update_correspondences(const Eigen::Isometry3d& delta) const {
   require_mutable_correspondences();
   bool do_update = true;
-  if (correspondences_ready && correspondences.size() == frame::size(*source) && (correspondence_update_tolerance_trans > 0.0 || correspondence_update_tolerance_rot > 0.0)) {
+  // A mutable target map can invalidate indices across snapshots.
+  if (!frozen_targets && correspondences_ready && correspondences.size() == frame::size(*source) && (correspondence_update_tolerance_trans > 0.0 || correspondence_update_tolerance_rot > 0.0)) {
     Eigen::Isometry3d diff = delta.inverse() * last_correspondence_point;
     double diff_rot = Eigen::AngleAxisd(diff.linear()).angle();
     double diff_trans = diff.translation().norm();
@@ -142,6 +144,7 @@ void IntegratedICPFactor_<TargetFrame, SourceFrame>::update_correspondences(cons
   }
 
   last_correspondence_point = delta;
+  frozen_targets.reset();
   correspondences.resize(frame::size(*source));
 
   const auto perpoint_task = [&](int i) {
@@ -179,6 +182,24 @@ void IntegratedICPFactor_<TargetFrame, SourceFrame>::update_correspondences(cons
 }
 
 template <typename TargetFrame, typename SourceFrame>
+void IntegratedICPFactor_<TargetFrame, SourceFrame>::freeze_correspondences() {
+  // Ordinary PointCloud inputs are shared as const, as before. For generic
+  // target maps, capture only the matched geometry before their indices change.
+  if constexpr (!std::is_same_v<TargetFrame, PointCloud>) {
+    auto points = std::make_shared<std::vector<FrozenTarget>>(correspondences.size());
+    for (size_t i = 0; i < correspondences.size(); ++i) {
+      const auto index = correspondences[i];
+      if (index < 0) continue;
+      auto& frozen = (*points)[i];
+      frozen.mean = frame::point(*target, index);
+      frozen.normal.setZero();
+      if (use_point_to_plane) frozen.normal = frame::normal(*target, index);
+    }
+    frozen_targets = std::move(points);
+  }
+}
+
+template <typename TargetFrame, typename SourceFrame>
 double IntegratedICPFactor_<TargetFrame, SourceFrame>::evaluate(
   const Eigen::Isometry3d& delta,
   Eigen::Matrix<double, 6, 6>* H_target,
@@ -204,13 +225,13 @@ double IntegratedICPFactor_<TargetFrame, SourceFrame>::evaluate(
     }
 
     const auto& mean_A = frame::point(*source, i);
-    const auto& mean_B = frame::point(*target, target_index);
+    const Eigen::Vector4d& mean_B = frozen_targets ? (*frozen_targets)[i].mean : frame::point(*target, target_index);
 
     const Eigen::Vector4d transed_mean_A = delta * mean_A;
     Eigen::Vector4d residual = mean_B - transed_mean_A;
 
     if (use_point_to_plane) {
-      const auto& normal_B = frame::normal(*target, target_index);
+      const Eigen::Vector4d& normal_B = frozen_targets ? (*frozen_targets)[i].normal : frame::normal(*target, target_index);
       residual = normal_B.array() * residual.array();
     }
 
@@ -228,7 +249,7 @@ double IntegratedICPFactor_<TargetFrame, SourceFrame>::evaluate(
     J_source.block<3, 3>(0, 3) = -delta.linear();
 
     if (use_point_to_plane) {
-      const auto& normal_B = frame::normal(*target, target_index);
+      const Eigen::Vector4d& normal_B = frozen_targets ? (*frozen_targets)[i].normal : frame::normal(*target, target_index);
       J_target = normal_B.asDiagonal() * J_target;
       J_source = normal_B.asDiagonal() * J_source;
     }

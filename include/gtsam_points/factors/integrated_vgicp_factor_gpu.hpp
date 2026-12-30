@@ -8,6 +8,7 @@
 #include <gtsam_points/types/point_cloud.hpp>
 #include <gtsam_points/types/gaussian_voxelmap_gpu.hpp>
 #include <gtsam_points/factors/nonlinear_factor_gpu.hpp>
+#include <gtsam_points/factors/correspondence_snapshot_provider.hpp>
 
 struct CUstream_st;
 
@@ -26,7 +27,7 @@ class TempBufferManager;
  *        Koide et al., "Voxelized GICP for Fast and Accurate 3D Point Cloud Registration", ICRA2021
  *        Koide et al., "Globally Consistent 3D LiDAR Mapping with GPU-accelerated GICP Matching Cost Factors", RA-L2021
  */
-class IntegratedVGICPFactorGPU : public gtsam_points::NonlinearFactorGPU {
+class IntegratedVGICPFactorGPU : public gtsam_points::NonlinearFactorGPU, public CorrespondenceSnapshotProvider {
 public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
   using shared_ptr = gtsam_points::shared_ptr<IntegratedVGICPFactorGPU>;
@@ -110,6 +111,13 @@ public:
   IntegratedVGICPFactorGPU& operator=(const IntegratedVGICPFactorGPU&) = delete;
 
   virtual gtsam::NonlinearFactor::shared_ptr clone() const override;
+
+  bool supports_correspondence_snapshot() const override { return true; }
+  /// Creates an independent GPU-backed factor, evaluated with the standard optimizer.
+  gtsam::NonlinearFactor::shared_ptr create_correspondence_factor(const gtsam::Values& values) const;
+  gtsam::NonlinearFactor::shared_ptr create_correspondence_snapshot(const gtsam::Values& values) const override {
+    return create_correspondence_factor(values);
+  }
 
   virtual size_t dim() const override { return 6; }
   virtual double error(const gtsam::Values& values) const override;

@@ -6,6 +6,7 @@
 #include <gtsam/slam/expressions.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam_points/util/gtsam_migration.hpp>
+#include <gtsam_points/factors/correspondence_snapshot_provider.hpp>
 #include <gtsam_points/types/point_cloud.hpp>
 
 namespace gtsam_points {
@@ -25,7 +26,7 @@ gtsam::Pose3 interpolate_pose(const gtsam::Pose3& pose0, const gtsam::Pose3& pos
  * @note  This implementation is really slow and not well tested
  *        Bellenbach et al., "CT-ICP: Real-time Elastic LiDAR Odometry with Loop Closure", 2021
  */
-class CTICPFactorExpr : public gtsam::NoiseModelFactor {
+class CTICPFactorExpr : public gtsam::NoiseModelFactor, public CorrespondenceSnapshotProvider {
 public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
@@ -64,7 +65,7 @@ private:
 /**
  * This class holds a set of CT-ICP factors and acts as if it's a single nonlinear factor
  */
-class IntegratedCTICPFactorExpr : public gtsam::NonlinearFactor {
+class IntegratedCTICPFactorExpr : public gtsam::NonlinearFactor, public CorrespondenceSnapshotProvider {
 public:
   using shared_ptr = gtsam_points::shared_ptr<IntegratedCTICPFactorExpr>;
 

@@ -59,16 +59,21 @@ public:
 
   virtual size_t memory_usage() const override;
 
-  void set_num_threads(int n) { num_threads = n; }
-  void set_max_correspondence_distance(double d) { max_correspondence_distance_sq = d * d; }
-  void set_photometric_term_weight(double w) { photometric_term_weight = w; }
+  void set_num_threads(int n) { require_mutable_correspondences(); num_threads = n; }
+  void set_max_correspondence_distance(double d) { require_mutable_correspondences(); max_correspondence_distance_sq = d * d; }
+  void set_photometric_term_weight(double w) { require_mutable_correspondences(); photometric_term_weight = w; }
 
   void set_correspondence_update_tolerance(double angle, double trans) {
+    require_mutable_correspondences();
     correspondence_update_tolerance_rot = angle;
     correspondence_update_tolerance_trans = trans;
   }
 
+  bool supports_correspondence_snapshot() const override { return true; }
+  gtsam::NonlinearFactor::shared_ptr clone() const override { return gtsam::NonlinearFactor::shared_ptr(new IntegratedColoredGICPFactor_(*this)); }
+
 private:
+  void freeze_correspondences() override;
   virtual void update_correspondences(const Eigen::Isometry3d& delta) const override;
 
   virtual double evaluate(
@@ -91,8 +96,19 @@ private:
 
   double correspondence_update_tolerance_rot;
   double correspondence_update_tolerance_trans;
-  mutable Eigen::Isometry3d last_correspondence_point;
+  mutable Eigen::Isometry3d last_correspondence_point = Eigen::Isometry3d::Identity();
+  mutable bool correspondences_ready = false;
   mutable std::vector<long> correspondences;
+
+  // Matched photometric/geometry data are owned by a snapshot so evaluations do
+  // not dereference potentially expired or changed target map indices.
+  struct FrozenTarget {
+    Eigen::Vector4d mean = Eigen::Vector4d::Zero();
+    Eigen::Vector4d normal = Eigen::Vector4d::Zero();
+    Eigen::Vector4d gradient = Eigen::Vector4d::Zero();
+    double intensity = 0.0;
+  };
+  std::vector<FrozenTarget> frozen_targets;
   mutable std::vector<Eigen::Matrix4d> mahalanobis;
 };
 

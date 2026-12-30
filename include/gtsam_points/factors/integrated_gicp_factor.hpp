@@ -120,6 +120,9 @@ public:
   bool supports_correspondence_snapshot() const override { return true; }
   gtsam::NonlinearFactor::shared_ptr clone() const override { return gtsam::NonlinearFactor::shared_ptr(new IntegratedGICPFactor_(*this)); }
 
+protected:
+  void freeze_correspondences() override;
+
 private:
   virtual void update_correspondences(const Eigen::Isometry3d& delta) const override;
 
@@ -144,6 +147,8 @@ private:
   mutable Eigen::Isometry3d linearization_point = Eigen::Isometry3d::Identity();
   mutable Eigen::Isometry3d last_correspondence_point = Eigen::Isometry3d::Identity();
   mutable bool correspondences_ready = false;
+  struct FrozenTarget { Eigen::Vector4d mean; Eigen::Matrix4d covariance; };
+  mutable std::shared_ptr<const std::vector<FrozenTarget>> frozen_targets;
   mutable std::vector<long> correspondences;
   mutable std::vector<Eigen::Matrix4d> mahalanobis_full;
   mutable std::vector<Eigen::Matrix<float, 6, 1>> mahalanobis_compact;

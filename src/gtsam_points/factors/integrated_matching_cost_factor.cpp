@@ -57,6 +57,7 @@ IntegratedMatchingCostFactor::shared_ptr IntegratedMatchingCostFactor::create_co
   // a previous snapshot can supply the correspondence cache for tolerance checks.
   snapshot->fixed_correspondences_ = false;
   snapshot->update_correspondences(snapshot->calc_delta(values));
+  snapshot->freeze_correspondences();
   snapshot->fixed_correspondences_ = true;
   return snapshot;
 }
