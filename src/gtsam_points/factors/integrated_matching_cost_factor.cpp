@@ -5,6 +5,8 @@
 
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/linear/HessianFactor.h>
+#include <stdexcept>
+#include <typeinfo>
 
 namespace gtsam_points {
 
@@ -37,8 +39,32 @@ double IntegratedMatchingCostFactor::error(const gtsam::Values& values) const {
 gtsam::GaussianFactor::shared_ptr IntegratedMatchingCostFactor::linearize(const gtsam::Values& values) const {
   Eigen::Isometry3d delta = calc_delta(values);
 
-  update_correspondences(delta);
+  if (!fixed_correspondences_) {
+    update_correspondences(delta);
+  }
   return linearize_fixed(delta);
+}
+
+IntegratedMatchingCostFactor::shared_ptr IntegratedMatchingCostFactor::with_correspondences(const gtsam::Values& values) const {
+  if (!supports_correspondence_snapshot()) {
+    throw std::logic_error("This matching factor does not support fixed correspondence snapshots");
+  }
+  auto snapshot = gtsam_points::dynamic_pointer_cast<IntegratedMatchingCostFactor>(clone());
+  if (!snapshot || snapshot.get() == this || typeid(*snapshot) != typeid(*this)) {
+    throw std::logic_error("Matching factor clone must preserve the dynamic type and return a new object");
+  }
+  // Only the new object is mutable while it is being prepared. In particular,
+  // a previous snapshot can supply the correspondence cache for tolerance checks.
+  snapshot->fixed_correspondences_ = false;
+  snapshot->update_correspondences(snapshot->calc_delta(values));
+  snapshot->fixed_correspondences_ = true;
+  return snapshot;
+}
+
+void IntegratedMatchingCostFactor::require_mutable_correspondences() const {
+  if (fixed_correspondences_) {
+    throw std::logic_error("Fixed correspondence snapshot cannot be modified; construct a new one with with_correspondences()");
+  }
 }
 
 gtsam::GaussianFactor::shared_ptr IntegratedMatchingCostFactor::linearize_fixed(const Eigen::Isometry3d& delta) const {

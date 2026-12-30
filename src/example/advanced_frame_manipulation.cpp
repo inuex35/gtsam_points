@@ -12,7 +12,7 @@
 #include <gtsam_points/types/frame_traits.hpp>
 #include <gtsam_points/factors/integrated_icp_factor.hpp>
 #include <gtsam_points/factors/impl/integrated_icp_factor_impl.hpp>
-#include "../scan_matching_lm.hpp"
+#include <gtsam_points/registration/scan_matching.hpp>
 #include <gtsam/slam/PriorFactor.h>
 
 #include <glk/pointcloud_buffer.hpp>
@@ -72,7 +72,7 @@ int main(int argc, char** argv) {
   lm_params.setVerbosityLM("SUMMARY");
 
   // Optimize
-  values = gtsam_points::demo::optimize_scan_matching(graph, values, lm_params);
+  values = gtsam_points::optimize_immutable_scan_matching(graph, values, lm_params);
 
   // Visualization
   auto viewer = guik::LightViewer::instance();

@@ -130,10 +130,11 @@ size_t IntegratedGICPFactor_<TargetFrame, SourceFrame>::memory_usage() const {
 
 template <typename TargetFrame, typename SourceFrame>
 void IntegratedGICPFactor_<TargetFrame, SourceFrame>::update_correspondences(const Eigen::Isometry3d& delta) const {
+  require_mutable_correspondences();
   linearization_point = delta;
 
   bool do_update = true;
-  if (correspondences.size() == frame::size(*source) && (correspondence_update_tolerance_trans > 0.0 || correspondence_update_tolerance_rot > 0.0)) {
+  if (correspondences_ready && correspondences.size() == frame::size(*source) && (correspondence_update_tolerance_trans > 0.0 || correspondence_update_tolerance_rot > 0.0)) {
     Eigen::Isometry3d diff = delta.inverse() * last_correspondence_point;
     double diff_rot = Eigen::AngleAxisd(diff.linear()).angle();
     double diff_trans = diff.translation().norm();
@@ -212,6 +213,7 @@ void IntegratedGICPFactor_<TargetFrame, SourceFrame>::update_correspondences(con
     abort();
 #endif
   }
+  correspondences_ready = true;
 }
 
 template <typename TargetFrame, typename SourceFrame>
@@ -223,7 +225,7 @@ double IntegratedGICPFactor_<TargetFrame, SourceFrame>::evaluate(
   Eigen::Matrix<double, 6, 1>* b_target,
   Eigen::Matrix<double, 6, 1>* b_source) const {
   //
-  if (correspondences.size() != frame::size(*source)) {
+  if (!correspondences_ready || correspondences.size() != frame::size(*source)) {
     update_correspondences(delta);
   }
 

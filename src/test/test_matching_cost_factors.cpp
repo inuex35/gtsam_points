@@ -28,6 +28,7 @@
 
 #include <gtsam/nonlinear/ISAM2.h>
 #include "../scan_matching_lm.hpp"
+#include <gtsam_points/registration/scan_matching.hpp>
 
 struct MatchingCostFactorsTestBase : public testing::Test {
   virtual void SetUp() {
@@ -199,7 +200,9 @@ public:
     lm_params.setMaxIterations(30);
     lm_params.setRelativeErrorTol(1e-4);
     // lm_params.setVerbosityLM("SUMMARY");
-    gtsam::Values result = gtsam_points::demo::optimize_scan_matching(graph, values, lm_params);
+    const auto method = std::get<0>(GetParam());
+    gtsam::Values result = (method == "ICP" || method == "GICP") ? gtsam_points::optimize_immutable_scan_matching(graph, values, lm_params)
+                                                            : gtsam_points::demo::optimize_scan_matching(graph, values, lm_params);
     result.insert(additional_values);
 
     bool is_first = true;

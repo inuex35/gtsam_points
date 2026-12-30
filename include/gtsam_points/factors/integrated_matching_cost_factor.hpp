@@ -41,10 +41,21 @@ public:
   /// @brief Print the factor information.
   virtual void print(const std::string& s = "", const gtsam::KeyFormatter& keyFormatter = gtsam::DefaultKeyFormatter) const override;
 
-  /// @note The following error and linearize methods are not thread-safe,
-  ///       because we need to update correspondences (that may be mutable members) for every linearization
+  /// @note Legacy (non-snapshot) factors update mutable correspondences and are not thread-safe.
+  /// Snapshot factors evaluate the same fixed correspondence set and weights at every Values.
   virtual double error(const gtsam::Values& values) const override;
   virtual gtsam::GaussianFactor::shared_ptr linearize(const gtsam::Values& values) const override;
+
+  /// Whether this factor supports constructing a fixed-correspondence snapshot.
+  virtual bool supports_correspondence_snapshot() const { return false; }
+
+  /// Create a new factor with correspondences and weights evaluated at values.
+  /// This factor is not modified. The returned factor is frozen; calls to error()
+  /// and linearize() do not update its correspondences. Point clouds and search
+  /// structures are shared and must remain unchanged while a snapshot is in use.
+  shared_ptr with_correspondences(const gtsam::Values& values) const;
+
+  bool has_fixed_correspondences() const { return fixed_correspondences_; }
 
   const Eigen::Isometry3d& get_fixed_target_pose() const { return fixed_target_pose; }
 
@@ -82,11 +93,16 @@ public:
     Eigen::Matrix<double, 6, 1>* b_source = nullptr) const = 0;
 
 protected:
+  /// Guard changes to a prepared snapshot, including updates through a base pointer.
+  void require_mutable_correspondences() const;
+
   bool is_binary;
   Eigen::Isometry3d fixed_target_pose;
 
 private:
-  /// Build the Hessian factor using the correspondences prepared by linearize().
+  bool fixed_correspondences_ = false;
+
+  /// Build the Hessian factor using the already prepared correspondences.
   gtsam::GaussianFactor::shared_ptr linearize_fixed(const Eigen::Isometry3d& delta) const;
 };
 }  // namespace gtsam_points

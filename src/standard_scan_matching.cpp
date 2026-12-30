@@ -2,7 +2,7 @@
 #include <iostream>
 #include <gtsam/nonlinear/ISAM2.h>
 #include <gtsam_points/factors/integrated_icp_factor.hpp>
-#include "scan_matching_lm.hpp"
+#include <gtsam_points/registration/scan_matching.hpp>
 #include <gtsam_points/types/point_cloud_cpu.hpp>
 #include <gtsam_points/util/read_points.hpp>
 
@@ -24,7 +24,7 @@ int main() {
   };
   gtsam::Values initial;
   initial.insert(0, gtsam::Pose3::Identity());
-  const auto batch = demo::optimize_scan_matching(graph(), initial);
+  const auto batch = optimize_immutable_scan_matching(graph(), initial);
   std::cout << "LM target_T_source\n" << batch.at<gtsam::Pose3>(0).matrix() << std::endl;
 
   gtsam::ISAM2Params params;

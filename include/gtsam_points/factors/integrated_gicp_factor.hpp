@@ -92,29 +92,32 @@ public:
   /// @brief Set the number of thread used for linearization of this factor.
   /// @note If your GTSAM is built with TBB, linearization is already multi-threaded
   ///       and setting n>1 can rather affect the processing speed.
-  void set_num_threads(int n) { num_threads = n; }
+  void set_num_threads(int n) { require_mutable_correspondences(); num_threads = n; }
 
   /// @brief Set the maximum distance between corresponding points.
   ///        Correspondences with distances larger than this will be rejected (i.e., correspondence trimming).
-  void set_max_correspondence_distance(double dist) { max_correspondence_distance_sq = dist * dist; }
+  void set_max_correspondence_distance(double dist) { require_mutable_correspondences(); max_correspondence_distance_sq = dist * dist; }
 
   /// @brief Correspondences are updated only when the displacement from the last update point is larger than these threshold values.
   /// @note  Default values are angle=trans=0 and correspondences are updated every linearization call.
   void set_correspondence_update_tolerance(double angle, double trans) {
+    require_mutable_correspondences();
     correspondence_update_tolerance_rot = angle;
     correspondence_update_tolerance_trans = trans;
   }
 
   /// @brief Set the cache mode for fused covariance matrices (i.e., mahalanobis).
-  void set_fused_cov_cache_mode(FusedCovCacheMode mode) { mahalanobis_cache_mode = mode; }
+  void set_fused_cov_cache_mode(FusedCovCacheMode mode) { require_mutable_correspondences(); mahalanobis_cache_mode = mode; }
 
   /// @brief Compute the fraction of inlier points that have correspondences with a distance smaller than the trimming threshold.
   double inlier_fraction() const {
+    if (correspondences.empty()) return 0.0;
     const int outliers = std::count(correspondences.begin(), correspondences.end(), -1);
     const int inliers = correspondences.size() - outliers;
     return static_cast<double>(inliers) / correspondences.size();
   }
 
+  bool supports_correspondence_snapshot() const override { return true; }
   gtsam::NonlinearFactor::shared_ptr clone() const override { return gtsam::NonlinearFactor::shared_ptr(new IntegratedGICPFactor_(*this)); }
 
 private:
@@ -138,8 +141,9 @@ private:
   // I'm unhappy to have mutable members...
   double correspondence_update_tolerance_rot;
   double correspondence_update_tolerance_trans;
-  mutable Eigen::Isometry3d linearization_point;
-  mutable Eigen::Isometry3d last_correspondence_point;
+  mutable Eigen::Isometry3d linearization_point = Eigen::Isometry3d::Identity();
+  mutable Eigen::Isometry3d last_correspondence_point = Eigen::Isometry3d::Identity();
+  mutable bool correspondences_ready = false;
   mutable std::vector<long> correspondences;
   mutable std::vector<Eigen::Matrix4d> mahalanobis_full;
   mutable std::vector<Eigen::Matrix<float, 6, 1>> mahalanobis_compact;

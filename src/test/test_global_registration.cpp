@@ -6,7 +6,7 @@
 #include <gtsam_points/util/read_points.hpp>
 #include <gtsam_points/types/point_cloud_cpu.hpp>
 #include <gtsam_points/factors/integrated_icp_factor.hpp>
-#include "../scan_matching_lm.hpp"
+#include <gtsam_points/registration/scan_matching.hpp>
 #include <gtsam_points/features/fpfh_estimation.hpp>
 #include <gtsam_points/features/normal_estimation.hpp>
 #include <gtsam_points/registration/ransac.hpp>
@@ -32,7 +32,7 @@ class GlobalRegistrationTest : public testing::Test, public testing::WithParamIn
     graph.emplace_shared<gtsam_points::IntegratedICPFactor>(gtsam::Pose3(), 0, target, source);
     values.insert(0, gtsam::Pose3());
     gtsam::LevenbergMarquardtParams lm_params;
-    values = gtsam_points::demo::optimize_scan_matching(graph, values, lm_params);
+    values = gtsam_points::optimize_immutable_scan_matching(graph, values, lm_params);
     gtsam_points::transform_inplace(source, Eigen::Isometry3d(values.at<gtsam::Pose3>(0).matrix()));
 
     // Add some rotation and translation
