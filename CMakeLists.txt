@@ -419,3 +419,7 @@ include(CPack)
 # Headless example using the standard GTSAM optimizers.
 add_executable(standard_scan_matching EXCLUDE_FROM_ALL src/standard_scan_matching.cpp)
 target_link_libraries(standard_scan_matching PRIVATE gtsam_points)
+
+# CPU-only scan-matching comparison (no visualization dependency).
+add_executable(compare_scan_matching EXCLUDE_FROM_ALL src/compare_scan_matching.cpp)
+target_link_libraries(compare_scan_matching PRIVATE gtsam_points)

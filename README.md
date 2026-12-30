@@ -97,6 +97,35 @@ the nearest Euclidean neighbor does not necessarily minimize a plane or
 Mahalanobis residual, and GICP's rotated covariances also depend on the pose.
 Such extensions need their own objective and derivative definition.
 
+## Compare three CPU ICP approaches
+
+Build the standalone CPU comparison (no visualization dependency), then run
+from the repository root:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target compare_scan_matching --parallel 4
+OMP_NUM_THREADS=1 ./build/compare_scan_matching --stride 4 --gate 1 --iterations 15 --repeats 6 --phase-times
+```
+
+Optionally specify `--target` and `--source` as raw little-endian float32 XYZ
+files (three floats per point, no intensity). Defaults are the bundled
+two KITTI_00 scans. Methods are the legacy mutable correspondence demo,
+the immutable snapshot outer loop, and ordinary LM with `StatelessICPFactor`.
+All use identity initialization, identical sampled points, distance gate and
+iteration limit. Method order rotates, one warm-up is excluded, and the tool
+reports setup and solve times, actual iteration counts, common capped cost,
+final Pose3 logmap, pose differences relative to stateless, and median times.
+Optional phase medians separately show snapshot creation, linearization and
+error evaluation at the same initial pose. In legacy/snapshot evaluations
+the correspondences are fixed; stateless rematches during both evaluation
+and linearization, so phase times have different meanings.
+
+The methods do not necessarily optimize the same objective. The final capped
+cost provides a common reference, not a guarantee of equivalent optimization.
+There is no ground truth in this comparison, so pose differences are not
+absolute accuracy. Timing depends on CPU, build flags and system load.
+
 ## License
 
 The library uses the [MIT license](LICENSE). The bundled test data from [KITTI](https://www.cvlibs.net/datasets/kitti/) and [Newer College](https://ori-drs.github.io/newer-college-dataset/) are for noncommercial use only (CC BY-NC-SA 3.0 and 4.0).
