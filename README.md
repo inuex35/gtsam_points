@@ -24,6 +24,31 @@ If CMake cannot find GTSAM, set `GTSAM_DIR` to the directory containing `GTSAMCo
 - With iSAM2 or `IncrementalFixedLagSmoother`, add each measurement once. The factor updates correspondences during linearization. An extra `update()` allows further refinement if the relinearization criteria are met. See the [working examples](src/test/test_incremental_correspondences.cpp).
 - Standard optimizers do not automatically batch GPU evaluations or recover from fixed-lag failures.
 
+## Stateless point-to-point ICP
+
+This branch adds a standard GTSAM nonlinear factor with no mutable
+correspondence state and no optimizer hooks. The exact objective is the
+sum of squared nearest-neighbor distances, capped at the squared
+correspondence gate. Both error and linearization evaluate the same
+objective at the requested pose; outliers contribute a constant cost.
+
+```cpp
+#include <gtsam_points/factors/stateless_icp_factor.hpp>
+
+auto target_data = std::make_shared<gtsam_points::StatelessICPCloud>(target);
+auto source_data = std::make_shared<gtsam_points::StatelessICPCloud>(source);
+graph.add(gtsam_points::make_shared_ptr<gtsam_points::StatelessICPFactor>(
+    target_key, source_key, target_data, source_data, 1.0));
+```
+
+Reuse the shared data for all factors incident to the same scan. Its private
+point copy and exact search tree cannot be modified externally. The
+linearization accumulates the relative-pose point moments, then maps the
+Hessian to the target and source Pose3 blocks using the relative-pose adjoint.
+Ordinary LM and iSAM2 require no changes. This branch implements CPU
+point-to-point ICP only; other matching objectives require their own
+consistent residuals and derivatives.
+
 ## License
 
 The library uses the [MIT license](LICENSE). The bundled test data from [KITTI](https://www.cvlibs.net/datasets/kitti/) and [Newer College](https://ori-drs.github.io/newer-college-dataset/) are for noncommercial use only (CC BY-NC-SA 3.0 and 4.0).

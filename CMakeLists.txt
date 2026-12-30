@@ -175,6 +175,7 @@ add_library(gtsam_points SHARED
   # factors
   src/gtsam_points/factors/integrated_matching_cost_factor.cpp
   src/gtsam_points/factors/integrated_icp_factor.cpp
+  src/gtsam_points/factors/stateless_icp_factor.cpp
   src/gtsam_points/factors/integrated_gicp_factor.cpp
   src/gtsam_points/factors/integrated_vgicp_factor.cpp
   src/gtsam_points/factors/integrated_loam_factor.cpp
