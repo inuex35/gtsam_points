@@ -53,7 +53,7 @@ public:
   /// This factor is not modified. The returned factor is frozen; calls to error()
   /// and linearize() do not update its correspondences. Point clouds and search
   /// structures are shared and must remain unchanged while a snapshot is in use.
-  shared_ptr with_correspondences(const gtsam::Values& values) const;
+  shared_ptr create_correspondence_factor(const gtsam::Values& values) const;
 
   bool has_fixed_correspondences() const { return fixed_correspondences_; }
 

@@ -21,7 +21,7 @@ If CMake cannot find GTSAM, set `GTSAM_DIR` to the directory containing `GTSAMCo
 ## What changes in this fork
 
 - Use GTSAM's own optimizers instead of the Ext optimizers. CPU matching costs follow GTSAM's half-squared error convention.
-- CPU batch ICP/GICP can create fixed correspondence Factors via `with_correspondences(values)`. `optimize_immutable_scan_matching()` uses standard LM with a fresh graph for each correspondence update. See below.
+- CPU batch ICP/GICP can create fixed correspondence Factors via `create_correspondence_factor(values)`. `optimize_scan_matching()` uses standard LM with a fresh graph for each correspondence update. See below.
 - The existing incremental path is unchanged: with iSAM2 or `IncrementalFixedLagSmoother`, add each measurement once. The factor updates correspondences during linearization. An extra `update()` allows further refinement if the relinearization criteria are met. See the [working examples](src/test/test_incremental_correspondences.cpp).
 - Standard optimizers do not automatically batch GPU evaluations or recover from fixed-lag failures.
 
@@ -43,7 +43,7 @@ gtsam::LevenbergMarquardtOptimizer lm(fixed_graph, initial);
 auto fixed_result = lm.optimize();  // one fixed correspondence objective
 
 // Or re-match externally, taking one ordinary LM iteration per snapshot:
-auto result = gtsam_points::optimize_immutable_scan_matching(graph, initial);
+auto result = gtsam_points::optimize_scan_matching(graph, initial);
 ```
 
 This CPU batch path is opt-in and is used in the ICP/GICP examples. The

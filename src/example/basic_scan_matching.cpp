@@ -45,7 +45,7 @@ int main(int argc, char** argv) {
   lm_params.setVerbosityLM("SUMMARY");
 
   // Optimize
-  values = gtsam_points::optimize_immutable_scan_matching(graph, values, lm_params);
+  values = gtsam_points::optimize_scan_matching(graph, values, lm_params);
 
   // Visualization
   auto viewer = guik::LightViewer::instance();

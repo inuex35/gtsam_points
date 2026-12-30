@@ -45,7 +45,7 @@ gtsam::GaussianFactor::shared_ptr IntegratedMatchingCostFactor::linearize(const 
   return linearize_fixed(delta);
 }
 
-IntegratedMatchingCostFactor::shared_ptr IntegratedMatchingCostFactor::with_correspondences(const gtsam::Values& values) const {
+IntegratedMatchingCostFactor::shared_ptr IntegratedMatchingCostFactor::create_correspondence_factor(const gtsam::Values& values) const {
   if (!supports_correspondence_snapshot()) {
     throw std::logic_error("This matching factor does not support fixed correspondence snapshots");
   }
@@ -63,7 +63,7 @@ IntegratedMatchingCostFactor::shared_ptr IntegratedMatchingCostFactor::with_corr
 
 void IntegratedMatchingCostFactor::require_mutable_correspondences() const {
   if (fixed_correspondences_) {
-    throw std::logic_error("Fixed correspondence snapshot cannot be modified; construct a new one with with_correspondences()");
+    throw std::logic_error("Fixed correspondence snapshot cannot be modified; construct a new one with create_correspondence_factor()");
   }
 }
 

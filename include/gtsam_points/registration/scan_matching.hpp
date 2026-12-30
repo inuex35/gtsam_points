@@ -21,7 +21,7 @@ inline gtsam::NonlinearFactorGraph make_correspondence_graph(const gtsam::Nonlin
   for (const auto& factor : graph) {
     const auto matching = gtsam_points::dynamic_pointer_cast<IntegratedMatchingCostFactor>(factor);
     if (matching) {
-      result.push_back(matching->with_correspondences(values));
+      result.push_back(matching->create_correspondence_factor(values));
     } else {
       result.push_back(factor);
     }
@@ -37,7 +37,7 @@ inline gtsam::NonlinearFactorGraph make_correspondence_graph(const gtsam::Nonlin
  * update tolerances still have their previous anchor. The original graph is
  * never modified. Other factor types must satisfy the contract above.
  */
-inline gtsam::Values optimize_immutable_scan_matching(
+inline gtsam::Values optimize_scan_matching(
   const gtsam::NonlinearFactorGraph& graph,
   gtsam::Values values,
   gtsam::LevenbergMarquardtParams params = {},

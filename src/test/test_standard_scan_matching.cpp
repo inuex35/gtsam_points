@@ -35,7 +35,7 @@ void check_matching() {
   gtsam::Values initial;
   initial.insert(0, gtsam::Pose3::Identity());
   double first_x = 0.0;
-  const gtsam::Values result = optimize_immutable_scan_matching(graph(), initial, {}, [&](size_t iteration, const gtsam::Values& values) {
+  const gtsam::Values result = optimize_scan_matching(graph(), initial, {}, [&](size_t iteration, const gtsam::Values& values) {
     if (iteration == 1) first_x = values.at<gtsam::Pose3>(0).x();
   });
   EXPECT_NEAR(20.0 / 29, first_x, 1e-6);

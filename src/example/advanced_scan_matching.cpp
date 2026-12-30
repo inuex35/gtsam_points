@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
       gtsam::LevenbergMarquardtParams lm_params;
       lm_params.setMaxIterations(20);
       lm_params.setVerbosityLM("SUMMARY");
-      values = gtsam_points::optimize_immutable_scan_matching(graph, values, lm_params);
+      values = gtsam_points::optimize_scan_matching(graph, values, lm_params);
 
       // Update the current pose
       T_world_lidar = values.at<gtsam::Pose3>(1);

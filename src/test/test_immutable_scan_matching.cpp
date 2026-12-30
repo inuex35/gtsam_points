@@ -40,7 +40,7 @@ struct Clouds {
 void check_snapshot(const IntegratedMatchingCostFactor& prototype) {
   const Values zero = at_x(0.0);
   const Values moved = at_x(20.0 / 29);
-  const auto first = prototype.with_correspondences(zero);
+  const auto first = prototype.create_correspondence_factor(zero);
   EXPECT_TRUE(first->has_fixed_correspondences());
   EXPECT_FALSE(prototype.has_fixed_correspondences());
   EXPECT_DOUBLE_EQ(first->error(zero), 0.0);
@@ -53,7 +53,7 @@ void check_snapshot(const IntegratedMatchingCostFactor& prototype) {
 
   // At the new pose, four points switch neighbors and four new points enter
   // the gate. Their support is fixed even when evaluated at the old pose.
-  const auto second = first->with_correspondences(moved);
+  const auto second = first->create_correspondence_factor(moved);
   EXPECT_NE(first.get(), second.get());
   EXPECT_NEAR(second->error(zero), 7.445, 1e-10);
   EXPECT_NEAR(second->error(zero), second->linearize(zero)->error(dx), 1e-12);
@@ -62,7 +62,7 @@ void check_snapshot(const IntegratedMatchingCostFactor& prototype) {
   EXPECT_THROW(first->update_correspondences(first->calc_delta(moved)), std::logic_error);
 
   // No matches is a valid snapshot, not a request to search again later.
-  const auto empty = prototype.with_correspondences(at_x(100.0));
+  const auto empty = prototype.create_correspondence_factor(at_x(100.0));
   EXPECT_DOUBLE_EQ(empty->error(zero), 0.0);
   EXPECT_DOUBLE_EQ(empty->linearize(zero)->error(dx), 0.0);
   EXPECT_DOUBLE_EQ(empty->error(zero), 0.0);
@@ -77,7 +77,7 @@ TEST(ImmutableScanMatching, ICP) {
   Clouds clouds;
   IntegratedICPFactor prototype(Pose3(), 0, clouds.target, clouds.source);
   check_snapshot(prototype);
-  auto frozen = gtsam_points::dynamic_pointer_cast<IntegratedICPFactor>(prototype.with_correspondences(at_x(0)));
+  auto frozen = gtsam_points::dynamic_pointer_cast<IntegratedICPFactor>(prototype.create_correspondence_factor(at_x(0)));
   ASSERT_TRUE(frozen);
   EXPECT_THROW(frozen->set_max_correspondence_distance(2), std::logic_error);
   EXPECT_THROW(frozen->set_point_to_plane_distance(true), std::logic_error);
@@ -96,9 +96,9 @@ TEST(ImmutableScanMatching, CorrespondenceUpdateTolerance) {
   Clouds clouds;
   IntegratedICPFactor prototype(Pose3(), 0, clouds.target, clouds.source);
   prototype.set_correspondence_update_tolerance(1.0, 1.0);
-  const auto first = prototype.with_correspondences(at_x(0.0));
-  const auto second = first->with_correspondences(at_x(20.0 / 29));
-  const auto fresh = prototype.with_correspondences(at_x(20.0 / 29));
+  const auto first = prototype.create_correspondence_factor(at_x(0.0));
+  const auto second = first->create_correspondence_factor(at_x(20.0 / 29));
+  const auto fresh = prototype.create_correspondence_factor(at_x(20.0 / 29));
   // Reusing the previous snapshot also preserves the tolerance policy;
   // an independently created snapshot still computes the new correspondences.
   EXPECT_DOUBLE_EQ(second->error(at_x(0)), 0.0);
@@ -119,12 +119,12 @@ TEST(ImmutableScanMatching, GICPMetricAnchor) {
   for (auto mode : {FusedCovCacheMode::FULL, FusedCovCacheMode::COMPACT, FusedCovCacheMode::NONE}) {
     IntegratedGICPFactor prototype(Pose3(), 0, clouds.target, clouds.source);
     prototype.set_fused_cov_cache_mode(mode);
-    const auto old = prototype.with_correspondences(a);
+    const auto old = prototype.create_correspondence_factor(a);
     const double expected = old->error(b);
     if (mode == FusedCovCacheMode::FULL) full_reference = expected;
     EXPECT_NEAR(expected, full_reference, mode == FusedCovCacheMode::COMPACT ? 1e-6 : 1e-12);
     old->linearize(b);
-    const auto next = old->with_correspondences(b);
+    const auto next = old->create_correspondence_factor(b);
     next->linearize(a);
     EXPECT_NEAR(old->error(b), expected, 1e-12);
   }
@@ -136,7 +136,7 @@ TEST(ImmutableScanMatching, BinaryFactor) {
   Values initial;
   initial.insert(1, Pose3(Rot3::Rz(.2), Point3(10, 5, 0)));
   initial.insert(2, initial.at<Pose3>(1));
-  const auto snapshot = prototype.with_correspondences(initial);
+  const auto snapshot = prototype.create_correspondence_factor(initial);
   EXPECT_NEAR(snapshot->error(initial), 0.0, 1e-12);
   Values moved = initial;
   moved.update(2, initial.at<Pose3>(1).compose(Pose3(Rot3(), Point3(20.0 / 29, 0, 0))));

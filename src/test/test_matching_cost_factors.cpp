@@ -201,7 +201,7 @@ public:
     lm_params.setRelativeErrorTol(1e-4);
     // lm_params.setVerbosityLM("SUMMARY");
     const auto method = std::get<0>(GetParam());
-    gtsam::Values result = (method == "ICP" || method == "GICP") ? gtsam_points::optimize_immutable_scan_matching(graph, values, lm_params)
+    gtsam::Values result = (method == "ICP" || method == "GICP") ? gtsam_points::optimize_scan_matching(graph, values, lm_params)
                                                             : gtsam_points::demo::optimize_scan_matching(graph, values, lm_params);
     result.insert(additional_values);
 
