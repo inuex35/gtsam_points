@@ -423,3 +423,7 @@ target_link_libraries(standard_scan_matching PRIVATE gtsam_points)
 # CPU-only scan-matching comparison (no visualization dependency).
 add_executable(compare_scan_matching EXCLUDE_FROM_ALL src/compare_scan_matching.cpp)
 target_link_libraries(compare_scan_matching PRIVATE gtsam_points)
+
+# CPU-only incremental scan-matching comparison.
+add_executable(compare_scan_matching_isam2 EXCLUDE_FROM_ALL src/compare_scan_matching_isam2.cpp)
+target_link_libraries(compare_scan_matching_isam2 PRIVATE gtsam_points)

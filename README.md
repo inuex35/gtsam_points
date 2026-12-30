@@ -126,6 +126,35 @@ cost provides a common reference, not a guarantee of equivalent optimization.
 There is no ground truth in this comparison, so pose differences are not
 absolute accuracy. Timing depends on CPU, build flags and system load.
 
+## Compare incremental ICP with iSAM2
+
+The CPU-only incremental benchmark inserts five bundled KITTI_07 point clouds
+in order, with consecutive and skip-one binary ICP edges and a prior on the
+first pose. Both methods start from the same perturbed poses and use the same
+distance gate and number of updates. The snapshot method replaces only factors
+incident to keys expected to relinearize (using the configured full scalar
+threshold check); the stateless method adds each factor once. Snapshot creation
+uses the next linearization point, including new keys. No marginalization is
+performed.
+
+```bash
+cmake --build build --target compare_scan_matching_isam2 --parallel 4
+OMP_NUM_THREADS=1 ./build/compare_scan_matching_isam2 data/kitti_07_dump 6 5
+```
+
+The optional positional arguments specify the dataset directory, measured
+repeats, and updates per frame. Each configuration runs one warm-up and
+alternates method order. It measures factor preparation, iSAM2 update,
+estimate retrieval, replaced factors and re-eliminations at thresholds
+0, 0.01 and 0.1, with nonlinear error diagnostics disabled and enabled.
+Threshold zero forces relinearization at every update; nonzero thresholds
+allow caching. The reported `recalculated` is the iSAM2 result field, not a
+count of actual linearize calls (batch reordering may include unused slots).
+The common final capped cost and pose differences are reported
+outside the timed region. This is a small real-point-cloud experiment, not a
+long-running SLAM or fixed-lag evaluation; the provided poses are initial
+guesses, not independently verified ground truth.
+
 ## License
 
 The library uses the [MIT license](LICENSE). The bundled test data from [KITTI](https://www.cvlibs.net/datasets/kitti/) and [Newer College](https://ori-drs.github.io/newer-college-dataset/) are for noncommercial use only (CC BY-NC-SA 3.0 and 4.0).
