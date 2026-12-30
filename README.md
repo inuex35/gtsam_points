@@ -155,6 +155,26 @@ outside the timed region. This is a small real-point-cloud experiment, not a
 long-running SLAM or fixed-lag evaluation; the provided poses are initial
 guesses, not independently verified ground truth.
 
+### Larger real-data iSAM2 experiment
+
+Prepare the official KITTI odometry sequence 07 (Python, NumPy and SciPy
+required). The script samples every sixth scan and every sixteenth point
+using HTTP range reads, avoiding the full Velodyne ZIP download.
+
+```bash
+python scripts/prepare_kitti07_benchmark.py /tmp/kitti07-large
+OMP_NUM_THREADS=1 ./build/compare_scan_matching_isam2 /tmp/kitti07-large 3 2 0.1 0
+```
+
+The optional fourth and fifth arguments select a single relinearization
+threshold and nonlinear-error flag. Without them, all six original conditions
+are run. The large data set contains 184 poses, 365 local ICP edges and 12
+reference-selected loop edges. The supplied reference poses determine initial
+values, weak relative odometry and loop candidates; this is a controlled
+runtime experiment, **not** an independent SLAM accuracy test. The benchmark
+also prints the p95 per-update and loop insertion times. Dataset points
+are kept outside the repository.
+
 ## License
 
 The library uses the [MIT license](LICENSE). The bundled test data from [KITTI](https://www.cvlibs.net/datasets/kitti/) and [Newer College](https://ori-drs.github.io/newer-college-dataset/) are for noncommercial use only (CC BY-NC-SA 3.0 and 4.0).

@@ -14,6 +14,7 @@
 
 #include <gtsam/nonlinear/ISAM2.h>
 #include <gtsam/slam/PriorFactor.h>
+#include <gtsam/slam/BetweenFactor.h>
 #include <gtsam_points/factors/integrated_icp_factor.hpp>
 #include <gtsam_points/factors/stateless_icp_factor.hpp>
 #include <gtsam_points/types/point_cloud_cpu.hpp>
@@ -24,33 +25,54 @@ using namespace gtsam;
 using namespace gtsam_points;
 using Clock = std::chrono::steady_clock;
 
-constexpr int nframes = 5;
 constexpr double gate = 2.0;
 struct Data {
-  std::array<PointCloudCPU::ConstPtr, nframes> clouds;
-  std::array<Pose3, nframes> initial;
+  std::vector<PointCloudCPU::ConstPtr> clouds;
+  std::vector<Pose3> initial, reference;
+  std::vector<std::vector<Key>> neighbors;
+  size_t loop_edges = 0;
 };
 
 Data load_data(const std::string& directory) {
   Data data;
   std::ifstream graph(directory + "/graph.txt");
   if (!graph) throw std::runtime_error("missing graph.txt");
-  for (int i = 0; i < nframes; ++i) {
+  for (int i = 0; ; ++i) {
     std::string token;
+    if (!(graph >> token)) break;
     double x,y,z,qx,qy,qz,qw;
-    if (!(graph >> token >> x >> y >> z >> qx >> qy >> qz >> qw) ||
+    if (!(graph >> x >> y >> z >> qx >> qy >> qz >> qw) ||
         token != "v" + std::to_string(i))
       throw std::runtime_error("invalid pose in graph.txt");
     const Pose3 pose(Rot3::Quaternion(qw,qx,qy,qz), Point3(x,y,z));
-    // Deterministic seed perturbation, identical for both methods.
-    Vector6 perturbation;
-    perturbation << 0.018*i, -0.007*i, 0.012*i, 0.08*i, -0.04*i, 0.025*i;
-    data.initial[i] = pose.retract(perturbation);
+    data.reference.push_back(pose);
     std::ostringstream path;
     path << directory << "/" << std::setw(6) << std::setfill('0') << i << "/points.bin";
     auto points = gtsam_points::read_points(path.str());
     if (points.empty()) throw std::runtime_error("empty point cloud");
-    data.clouds[i] = std::make_shared<PointCloudCPU>(points);
+    data.clouds.push_back(std::make_shared<PointCloudCPU>(points));
+  }
+  if (data.clouds.size() < 2) throw std::runtime_error("need at least two frames");
+  for (size_t i=0; i<data.clouds.size(); ++i) {
+    const double n = data.clouds.size() <= 5 ? double(i) : std::sin(0.23*i);
+    Vector6 perturbation;
+    perturbation << 0.018*n, -0.007*n, 0.012*n, 0.08*n, -0.04*n, 0.025*n;
+    data.initial.push_back(data.reference[i].retract(perturbation));
+    std::vector<Key> targets;
+    if (i>0) targets.push_back(i-1);
+    if (i>1) targets.push_back(i-2);
+    // Reference-assisted loop association, not an evaluated loop detector.
+    if (i>=20) {
+      double best=8.0;
+      Key nearest=0;
+      bool found=false;
+      for (Key k=0; k<=i-20; ++k) {
+        const double d=(data.reference[i].translation()-data.reference[k].translation()).norm();
+        if (d<best) { best=d; nearest=k; found=true; }
+      }
+      if (found) { targets.push_back(nearest); ++data.loop_edges; }
+    }
+    data.neighbors.push_back(std::move(targets));
   }
   return data;
 }
@@ -68,6 +90,7 @@ struct Edge {
 struct Result {
   double prepare = 0, update = 0, estimate = 0, total = 0, cost = 0;
   size_t added = 0, replaced = 0, reeliminated = 0, recalculated = 0, updates = 0;
+  std::vector<double> update_times, loop_times;
   Values values;
 };
 
@@ -92,7 +115,7 @@ Result run(const Data& data, bool snapshot, double threshold, bool evaluate_erro
   isam.update(prior, initial);
   result.values = isam.calculateEstimate();
 
-  for (Key frame=1; frame<nframes; ++frame) {
+  for (Key frame=1; frame<data.clouds.size(); ++frame) {
     for (int iteration=0; iteration<iterations; ++iteration) {
       const auto begin = Clock::now();
       NonlinearFactorGraph add;
@@ -124,8 +147,7 @@ Result run(const Data& data, bool snapshot, double threshold, bool evaluate_erro
       if (iteration == 0) {
         new_values.insert(frame, data.initial[frame]);
         if (snapshot) anchor.insert(frame, data.initial[frame]);
-        const Key first = frame > 1 ? frame-2 : 0;
-        for (Key target=first; target<frame; ++target) {
+        for (Key target : data.neighbors[frame]) {
           Edge edge{target,frame};
           if (snapshot) {
             edge.prototype = make_shared_ptr<IntegratedICPFactor>(
@@ -141,12 +163,22 @@ Result run(const Data& data, bool snapshot, double threshold, bool evaluate_erro
           edges.push_back(std::move(edge));
           ++result.added;
         }
+        // Weak reference-derived odometry keeps the large test numerically
+        // connected even if some sparse point-cloud overlap is poor. This is
+        // a controlled performance comparison, not odometry accuracy testing.
+        if (data.clouds.size()>5) {
+          Vector6 sigmas;
+          sigmas << 0.1,0.1,0.1,0.5,0.5,0.5;
+          add.add(BetweenFactor<Pose3>(frame-1,frame,
+              data.reference[frame-1].between(data.reference[frame]),
+              noiseModel::Diagonal::Sigmas(sigmas)));
+        }
       }
       const auto prepared = Clock::now();
       auto update = isam.update(add, new_values, remove);
       // Keep slot indices from ISAM2 (including slots reused after removal).
       if (snapshot) {
-        if (incoming.size() != update.newFactorsIndices.size())
+        if (update.newFactorsIndices.size() != add.size() || incoming.size()>add.size())
           throw std::runtime_error("unexpected factor index count");
         for (size_t j=0; j<incoming.size(); ++j)
           edges[incoming[j]].index = update.newFactorsIndices[j];
@@ -157,7 +189,10 @@ Result run(const Data& data, bool snapshot, double threshold, bool evaluate_erro
       result.prepare += ms(begin, prepared);
       result.update += ms(prepared, updated);
       result.estimate += ms(updated, estimated);
-      result.total += ms(begin, estimated);
+      const double duration=ms(begin, estimated);
+      result.total += duration;
+      result.update_times.push_back(duration);
+      if (iteration==0 && data.neighbors[frame].size()>2) result.loop_times.push_back(duration);
       result.reeliminated += update.variablesReeliminated;
       result.recalculated += update.factorsRecalculated;
       ++result.updates;
@@ -173,6 +208,11 @@ Result run(const Data& data, bool snapshot, double threshold, bool evaluate_erro
   return result;
 }
 
+double percentile(std::vector<double> xs, double p) {
+  if (xs.empty()) return 0;
+  std::sort(xs.begin(),xs.end());
+  return xs.at(static_cast<size_t>(std::ceil(p*xs.size()))-1);
+}
 template <class Getter>
 double median(const std::vector<Result>& results, Getter get) {
   std::vector<double> xs;
@@ -192,7 +232,7 @@ void compare(const Data& data, double threshold, bool error, int repeats, int it
       row[method]=run(data,method==0,threshold,error,iterations);
     }
     double maxT=0,maxR=0;
-    for (Key k=0;k<nframes;++k) {
+    for (Key k=0;k<data.clouds.size();++k) {
       auto diff=row[0].values.at<Pose3>(k).between(row[1].values.at<Pose3>(k));
       maxT=std::max(maxT,diff.translation().norm());
       maxR=std::max(maxR,Rot3::Logmap(diff.rotation()).norm());
@@ -204,7 +244,9 @@ void compare(const Data& data, double threshold, bool error, int repeats, int it
                 << " estimate_ms=" << r.estimate << " total_ms=" << r.total
                 << " added=" << r.added << " replaced=" << r.replaced
                 << " reeliminated=" << r.reeliminated << " recalculated=" << r.recalculated
-                << " updates=" << r.updates << " cost=" << r.cost
+                << " updates=" << r.updates
+                << " p95_update_ms=" << percentile(r.update_times,0.95)
+                << " p95_loop_insert_ms=" << percentile(r.loop_times,0.95) << " cost=" << r.cost
                 << " max_pose_delta_m=" << maxT << " max_pose_delta_rad=" << maxR << "\n";
       if (trial) results[method].push_back(r);
     }
@@ -217,6 +259,8 @@ void compare(const Data& data, double threshold, bool error, int repeats, int it
               << " update_ms=" << median(v,[](const Result& r){return r.update;})
               << " estimate_ms=" << median(v,[](const Result& r){return r.estimate;})
               << " total_ms=" << median(v,[](const Result& r){return r.total;})
+              << " p95_update_ms=" << median(v,[](const Result& r){return percentile(r.update_times,0.95);})
+              << " p95_loop_insert_ms=" << median(v,[](const Result& r){return percentile(r.loop_times,0.95);})
               << " replaced=" << v.front().replaced << " reeliminated=" << v.front().reeliminated
               << " recalculated=" << v.front().recalculated << "\n";
   }
@@ -225,21 +269,26 @@ void compare(const Data& data, double threshold, bool error, int repeats, int it
 
 int main(int argc,char** argv) {
   try {
-    if (argc>4) throw std::invalid_argument("too many arguments");
+    if (argc>6) throw std::invalid_argument("too many arguments");
     const std::string directory=argc>1?argv[1]:"data/kitti_07_dump";
     const int repeats=argc>2?std::stoi(argv[2]):6;
     const int iterations=argc>3?std::stoi(argv[3]):5;
     if (repeats<1 || iterations<1) throw std::invalid_argument("positive repeats/iterations required");
     const auto data=load_data(directory);
-    std::cout << std::setprecision(10) << "5 KITTI frames, sequential and skip-one edges, gate=" << gate
-              << "m, repeats=" << repeats << " updates_per_frame=" << iterations << " points:";
-    for (const auto& cloud:data.clouds) std::cout << " " << cloud->size();
-    std::cout << "\n";
-    for (double threshold:{0.0,0.01,0.1})
-      for (bool error:{false,true})
+    const std::vector<double> thresholds=argc>4?std::vector<double>{std::stod(argv[4])}:std::vector<double>{0.0,0.01,0.1};
+    const std::vector<bool> error_flags=argc>5?std::vector<bool>{std::stoi(argv[5])!=0}:std::vector<bool>{false,true};
+    for (double t:thresholds) if (!(t>=0) || !std::isfinite(t)) throw std::invalid_argument("invalid threshold");
+    size_t points=0,edges=0;
+    for (const auto& c:data.clouds) points+=c->size();
+    for (const auto& targets:data.neighbors) edges+=targets.size();
+    std::cout << std::setprecision(10) << data.clouds.size() << " KITTI frames, " << edges << " ICP edges, "
+              << data.loop_edges << " reference-selected loop edges, gate=" << gate
+              << "m, repeats=" << repeats << " updates_per_frame=" << iterations << " total_points=" << points << "\n";
+    for (double threshold:thresholds)
+      for (bool error:error_flags)
         compare(data,threshold,error,repeats,iterations);
   } catch(const std::exception& e) {
-    std::cerr << e.what() << "\nUsage: compare_scan_matching_isam2 [dataset_dir] [repeats] [updates_per_frame]\n";
+    std::cerr << e.what() << "\nUsage: compare_scan_matching_isam2 [dataset_dir] [repeats] [updates_per_frame] [threshold] [evaluate_error_0_or_1]\n";
     return 1;
   }
 }
