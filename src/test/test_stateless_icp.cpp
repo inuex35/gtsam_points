@@ -157,30 +157,45 @@ TEST(StatelessICP, StandardOptimizersRematchAfterPoseUpdate) {
   EXPECT_EQ(isam.getFactorsUnsafe().size(), 2);
 }
 
-TEST(StatelessICP, SharedGeometryLifetime) {
-  auto target = cloud({{0,0,0},{1,0,0},{2,0,0},{3,0,0}});
-  auto source = cloud({{0,0,0},{0.1,0.3,0.2},{1,1,0}});
+TEST(StatelessICP, CertificateAndSharedGeometryExactAcrossSwitches) {
+  // Multiple candidates, ties, gate crossings, near/far poses.
+  auto target = cloud({{0,0,0},{1,0,0},{2,0,0},{3,0,0},{0,2,0},{0,0,2},{-1,0,0},{1,2,3},{1,2,4}});
+  auto source = cloud({{0,0,0},{0.1,0.3,0.2},{1,1,0},{-1,0,0},{10,10,10}});
   auto t = std::make_shared<StatelessICPCloud>(target);
   auto s = std::make_shared<StatelessICPCloud>(source);
-  StatelessICPFactor raw(Pose3(),7,target,source,1.0);
-  StatelessICPFactor shared(Pose3(),7,t,s,1.0);
-  EXPECT_TRUE(raw.equals(shared));
-  const auto v=unary_values(0.1);
-  const double before=shared.error(v);
-  const auto linear=shared.linearize(v);
-  EXPECT_TRUE(raw.linearize(v)->equals(*linear,1e-12));
+  StatelessICPFactor exact(Pose3(),7,t,s,1.0);
+  for (size_t k : {1,4,8,16}) {
+    StatelessICPFactor cached(Pose3(),7,t,s,1.0,Pose3(),k);
+    EXPECT_TRUE(exact.equals(cached));
+    EXPECT_TRUE(cached.equals(*cached.clone()));
+    const auto at_anchor = cached.search_statistics(unary_values(0));
+    EXPECT_GT(at_anchor.certified,0);
+    for (int i=-100;i<=100;++i) {
+      const auto x = unary_values(i*0.05);
+      EXPECT_NEAR(exact.error(x),cached.error(x),1e-12);
+      EXPECT_TRUE(exact.linearize(x)->equals(*cached.linearize(x),1e-9));
+      const auto stats = cached.search_statistics(x);
+      EXPECT_EQ(stats.certified+stats.tree_searches,source->size());
+    }
+    // Large motion, nonidentity rotations, and queries well outside anchor.
+    for (int i=0;i<50;++i) {
+      gtsam::Values v;
+      v.insert(7,Pose3(Rot3::RzRyRx(0.09*i,-0.03*i,0.02*i),Point3(i*0.1,-i*0.06,0.04*i)));
+      EXPECT_NEAR(exact.error(v),cached.error(v),1e-12);
+      EXPECT_TRUE(exact.linearize(v)->equals(*cached.linearize(v),1e-9));
+    }
+  }
+  const double before=exact.error(unary_values(0));
   target->points[0].x()=100;
   source->points[0].x()=100;
-  EXPECT_DOUBLE_EQ(before,shared.error(v));
-  EXPECT_TRUE(linear->equals(*shared.linearize(v),1e-12));
-  EXPECT_TRUE(shared.equals(*shared.clone()));
+  EXPECT_DOUBLE_EQ(exact.error(unary_values(0)),before);
 }
 
 TEST(StatelessICP, AggregateHessianMatchesDirectPerPointJacobians) {
   const auto target = cloud({{0,0,0},{4,0,0},{0,4,0},{0,0,4},{4,4,4},{-4,-4,-4}});
   const auto source = cloud({{0,0,0},{4,0,0},{0,4,0},{0,0,4},{4,4,4},{-4,-4,-4},{50,50,50}});
   auto t=std::make_shared<StatelessICPCloud>(target), s=std::make_shared<StatelessICPCloud>(source);
-  StatelessICPFactor f(7,2,t,s,2.0);
+  StatelessICPFactor f(7,2,t,s,2.0,Pose3(),4);
   gtsam::Values v;
   v.insert(7,Pose3(Rot3::RzRyRx(.15,-.09,.21),Point3(.5,.1,-.3)));
   v.insert(2,Pose3(Rot3::RzRyRx(.11,-.13,.24),Point3(.2,.3,.4)));
@@ -207,7 +222,22 @@ TEST(StatelessICP, AggregateHessianMatchesDirectPerPointJacobians) {
   EXPECT_TRUE(direct.isApprox(f.linearize(v)->augmentedInformation(),1e-10));
 }
 
-TEST(StatelessICP, RandomizedExactAndConcurrentEvaluation) {
+TEST(StatelessICP, CertificateHandlesSingleAndEmptyTarget) {
+  auto source=std::make_shared<StatelessICPCloud>(cloud({{0,0,0},{5,0,0}}));
+  auto empty=std::make_shared<StatelessICPCloud>(std::make_shared<PointCloudCPU>());
+  auto single=std::make_shared<StatelessICPCloud>(cloud({{0,0,0}}));
+  for(auto target:{single,empty}) {
+    StatelessICPFactor a(Pose3(),7,target,source,1.0);
+    StatelessICPFactor b(Pose3(),7,target,source,1.0,Pose3(),8);
+    for(double x:{0.,1.,-1.,5.,-5.,100.}) {
+      const auto v=unary_values(x);
+      EXPECT_DOUBLE_EQ(a.error(v),b.error(v));
+      EXPECT_TRUE(a.linearize(v)->equals(*b.linearize(v),1e-12));
+    }
+  }
+}
+
+TEST(StatelessICP, RandomizedCertificatesAndConcurrentEvaluation) {
   std::mt19937 gen(42);
   std::uniform_real_distribution<double> uniform(-3.,3.);
   std::vector<Eigen::Vector3d> tp,sp;
@@ -217,6 +247,14 @@ TEST(StatelessICP, RandomizedExactAndConcurrentEvaluation) {
   auto source=std::make_shared<StatelessICPCloud>(std::make_shared<PointCloudCPU>(sp));
   const double gate=0.9;
   StatelessICPFactor exact(7,2,target,source,gate);
+  auto grid=std::make_shared<StatelessICPCloud>(std::make_shared<PointCloudCPU>(tp),StatelessICPCloud::GridOptions{0.5,8});
+  std::array<StatelessICPFactor,6> candidates{
+    StatelessICPFactor(7,2,target,source,gate,Pose3(),1),
+    StatelessICPFactor(7,2,target,source,gate,Pose3(),4),
+    StatelessICPFactor(7,2,target,source,gate,Pose3(),8),
+    StatelessICPFactor(7,2,target,source,gate,Pose3(),16),
+    StatelessICPFactor(7,2,grid,source,gate),
+    StatelessICPFactor(7,2,grid,source,gate,Pose3(),8)};
   std::vector<gtsam::Values> states;
   for(int k=0;k<160;++k) {
     gtsam::Vector6 d;
@@ -229,7 +267,6 @@ TEST(StatelessICP, RandomizedExactAndConcurrentEvaluation) {
     states.push_back(v);
   }
   std::vector<double> reference;
-  std::vector<gtsam::GaussianFactor::shared_ptr> reference_linear;
   for(const auto& v:states) {
     const Pose3 delta=v.at<Pose3>(7).between(v.at<Pose3>(2));
     double brute=0;
@@ -241,14 +278,17 @@ TEST(StatelessICP, RandomizedExactAndConcurrentEvaluation) {
     }
     EXPECT_NEAR(brute,exact.error(v),1e-10);
     reference.push_back(brute);
-    reference_linear.push_back(exact.linearize(v));
+    for(const auto& f:candidates) {
+      EXPECT_NEAR(brute,f.error(v),1e-10);
+      EXPECT_TRUE(f.linearize(v)->equals(*exact.linearize(v),1e-8));
+    }
   }
   // Same shared factor queried in different orders on independent threads.
   std::vector<std::future<bool>> workers;
   for(size_t thread=0;thread<4;++thread) workers.push_back(std::async(std::launch::async,[&,thread]{
     for(size_t k=thread;k<states.size();k+=4) {
-      if(std::abs(exact.error(states[k])-reference[k])>1e-10) return false;
-      if(!exact.linearize(states[k])->equals(*reference_linear[k],1e-8)) return false;
+      if(std::abs(candidates[2].error(states[k])-reference[k])>1e-10) return false;
+      if(!candidates[2].linearize(states[k])->equals(*exact.linearize(states[k]),1e-8)) return false;
     }
     return true;
   }));
@@ -263,3 +303,20 @@ TEST(StatelessICP, AvoidCancellationInMomentDiagonal) {
   EXPECT_DOUBLE_EQ(H(0,0),2.0);
 }
 static_assert(!std::is_copy_assignable_v<StatelessICPCloud>, "shared cloud must not be mutable via assignment");
+
+TEST(StatelessICP, SharedGridCertificatesWorkAwayFromAnchor) {
+  auto tp=cloud({{0.1,0.1,0.1},{5.1,0.1,0.1},{10.1,0.1,0.1}});
+  auto sp=cloud({{0.1,0.1,0.1}});
+  auto t=std::make_shared<StatelessICPCloud>(tp,StatelessICPCloud::GridOptions{0.5,1});
+  auto s=std::make_shared<StatelessICPCloud>(sp);
+  StatelessICPFactor f(Pose3(),7,t,s,1.);
+  StatelessICPFactor reference(Pose3(),7,tp,sp,1.);
+  for(double x:{0.,5.,10.}) {
+    auto v=unary_values(x);
+    EXPECT_EQ(f.search_statistics(v).grid_certified,1);
+    EXPECT_NEAR(f.error(v),reference.error(v),1e-12);
+    EXPECT_TRUE(f.linearize(v)->equals(*reference.linearize(v),1e-9));
+  }
+  EXPECT_EQ(f.search_statistics(unary_values(2.5)).tree_searches,1);
+  EXPECT_THROW(StatelessICPCloud(tp,StatelessICPCloud::GridOptions{0.0,8}),std::invalid_argument);
+}

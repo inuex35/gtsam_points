@@ -49,6 +49,30 @@ Ordinary LM and iSAM2 require no changes. This branch implements CPU
 point-to-point ICP only; other matching objectives require their own
 consistent residuals and derivatives.
 
+## Optional exact search certificates
+
+This experimental branch extends the shared immutable ICP implementation.
+A read-only certificate stores K nearby target candidates at a relative
+pose anchor, or at the centers of occupied spatial cells in the shared
+target cloud. A triangle-inequality bound certifies the actual nearest
+neighbor; uncertain queries and ties fall back to exact tree search.
+The certificate never changes the objective, the optimization variables,
+or the graph's Factor lifecycle.
+
+```cpp
+auto shared = std::make_shared<gtsam_points::StatelessICPCloud>(
+    target, gtsam_points::StatelessICPCloud::GridOptions{0.5, 8});
+auto factor = gtsam_points::make_shared_ptr<gtsam_points::StatelessICPFactor>(
+    target_key, source_key, shared, source_data, 1.0, initial_relative_pose, 8);
+```
+
+Omit the anchor for spatial certificates only, or omit both for ordinary
+exact tree searches. Certificate creation adds memory and setup work;
+the large KITTI comparison favored shared plain Stateless ICP over both
+certificate variants. See the separate comparison branch for reproducible
+benchmarks. The base branch `feature/stateless-icp-core` does not include
+these experimental options.
+
 ## License
 
 The library uses the [MIT license](LICENSE). The bundled test data from [KITTI](https://www.cvlibs.net/datasets/kitti/) and [Newer College](https://ori-drs.github.io/newer-college-dataset/) are for noncommercial use only (CC BY-NC-SA 3.0 and 4.0).
