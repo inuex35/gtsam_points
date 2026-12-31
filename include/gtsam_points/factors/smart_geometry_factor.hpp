@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Generalized Structureless N-ary Covariance Eigenvalue Bundle Adjustment Factor (SE(3) / SE(2))
+// Estimate poses from a shared plane, line or point without a separate geometry variable.
 //
 // Minimizes a weighted sum of covariance eigenvalues of points observed across
 // multiple Pose3 or Pose2 frames:
@@ -115,10 +115,10 @@ struct EigenvaluePoseTraits<gtsam::Pose2> {
 }  // namespace detail
 
 template <class POSE>
-class EigenvalueBAFactor : public gtsam::NonlinearFactor {
+class SmartGeometryFactor : public gtsam::NonlinearFactor {
 public:
   using Base = gtsam::NonlinearFactor;
-  using This = EigenvalueBAFactor<POSE>;
+  using This = SmartGeometryFactor<POSE>;
   using shared_ptr = gtsam_points::shared_ptr<This>;
 
   using Traits = detail::EigenvaluePoseTraits<POSE>;
@@ -157,9 +157,9 @@ public:
     double eig_eps = 1e-9;
   };
 
-  EigenvalueBAFactor() : weights_(VectorD::Zero()), params_() {}
+  SmartGeometryFactor() : weights_(VectorD::Zero()), params_() {}
 
-  explicit EigenvalueBAFactor(const VectorD& weights, const Params& params = Params())
+  explicit SmartGeometryFactor(const VectorD& weights, const Params& params = Params())
       : weights_(weights), params_(params) {}
 
   template <class P = POSE, std::enable_if_t<std::is_same_v<P, gtsam::Pose3>, int> = 0>
@@ -223,7 +223,7 @@ public:
   }
 
   void print(const std::string& s = "", const gtsam::KeyFormatter& keyFormatter = gtsam::DefaultKeyFormatter) const override {
-    std::cout << s << "EigenvalueBAFactor<" << Dim << "D>(";
+    std::cout << s << "SmartGeometryFactor<" << Dim << "D>(";
     for (size_t i = 0; i < keys_.size(); ++i) {
       if (i > 0) std::cout << ", ";
       std::cout << keyFormatter(keys_[i]);
@@ -432,7 +432,7 @@ private:
   std::vector<PointCluster> clusters_;
 };
 
-using EigenvalueBAFactor3D = EigenvalueBAFactor<gtsam::Pose3>;
-using EigenvalueBAFactor2D = EigenvalueBAFactor<gtsam::Pose2>;
+using SmartGeometryFactor3D = SmartGeometryFactor<gtsam::Pose3>;
+using SmartGeometryFactor2D = SmartGeometryFactor<gtsam::Pose2>;
 
 }  // namespace gtsam_points

@@ -9,7 +9,7 @@
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/slam/PriorFactor.h>
 
-#include <gtsam_points/factors/eigenvalue_ba_factor.hpp>
+#include <gtsam_points/factors/smart_geometry_factor.hpp>
 #include <gtsam_points/factors/registration_factor.hpp>
 
 #include <cmath>
@@ -22,8 +22,8 @@ using namespace gtsam_points;
 namespace {
 
 template <class POSE>
-void checkBADerivatives(const EigenvalueBAFactor<POSE>& factor, const Values& values, double grad_tol = 1e-6, double hess_tol = 1e-5) {
-  constexpr int DoF = EigenvalueBAFactor<POSE>::DoF;
+void checkGeometryDerivatives(const SmartGeometryFactor<POSE>& factor, const Values& values, double grad_tol = 1e-6, double hess_tol = 1e-5) {
+  constexpr int DoF = SmartGeometryFactor<POSE>::DoF;
   const KeyVector& keys = factor.keys();
   const size_t K = keys.size();
   const int total_dof = static_cast<int>(K) * DoF;
@@ -77,7 +77,7 @@ void checkBADerivatives(const EigenvalueBAFactor<POSE>& factor, const Values& va
 
 }  // namespace
 
-TEST(EigenvalueBAFactorTest, NumericalDerivatives3D) {
+TEST(SmartGeometryFactorTest, NumericalDerivatives3D) {
   std::mt19937 rng(42);
   std::normal_distribution<double> noise(0.0, 0.15);
   std::uniform_real_distribution<double> uni(-2.0, 2.0);
@@ -89,17 +89,17 @@ TEST(EigenvalueBAFactorTest, NumericalDerivatives3D) {
     values.insert(k, Pose3::Expmap(xi));
   }
 
-  auto plane = EigenvalueBAFactor3D::Plane(2.5, /*project_psd=*/false);
+  auto plane = SmartGeometryFactor3D::Plane(2.5, /*project_psd=*/false);
   for (int k = 0; k < 4; ++k) {
     const Pose3 p = values.at<Pose3>(k);
     for (int i = 0; i < 25; ++i) {
       plane->add(p.transformTo(Point3(uni(rng), uni(rng), noise(rng))), k);
     }
   }
-  checkBADerivatives(*plane, values);
+  checkGeometryDerivatives(*plane, values);
 
   // Degenerate edge (exact lambda_0 == lambda_1)
-  auto deg_edge = EigenvalueBAFactor3D::Edge(1.5, /*project_psd=*/false);
+  auto deg_edge = SmartGeometryFactor3D::Edge(1.5, /*project_psd=*/false);
   for (int k = 0; k < 4; ++k) {
     const Pose3 p = values.at<Pose3>(k);
     const double z = -2.0 + 1.3 * k;
@@ -108,10 +108,10 @@ TEST(EigenvalueBAFactorTest, NumericalDerivatives3D) {
       deg_edge->add(p.transformTo(Point3(0.1 * std::cos(ang), 0.1 * std::sin(ang), z)), k);
     }
   }
-  checkBADerivatives(*deg_edge, values);
+  checkGeometryDerivatives(*deg_edge, values);
 }
 
-TEST(EigenvalueBAFactorTest, NumericalDerivatives2D) {
+TEST(SmartGeometryFactorTest, NumericalDerivatives2D) {
   std::mt19937 rng(7);
   std::normal_distribution<double> noise(0.0, 0.1);
   std::uniform_real_distribution<double> uni(-2.0, 2.0);
@@ -121,17 +121,17 @@ TEST(EigenvalueBAFactorTest, NumericalDerivatives2D) {
   values.insert(1, Pose2(0.8, -0.4, 0.2));
   values.insert(2, Pose2(1.6, -0.8, 0.45));
 
-  auto line = EigenvalueBAFactor2D::Line2D(3.0, /*project_psd=*/false);
+  auto line = SmartGeometryFactor2D::Line2D(3.0, /*project_psd=*/false);
   for (int k = 0; k < 3; ++k) {
     const Pose2 p = values.at<Pose2>(k);
     for (int i = 0; i < 20; ++i) {
       line->add(p.transformTo(Point2(uni(rng), noise(rng))), k);
     }
   }
-  checkBADerivatives(*line, values);
+  checkGeometryDerivatives(*line, values);
 }
 
-TEST(EigenvalueBAFactorTest, OptimizationLMAndISAM2) {
+TEST(SmartGeometryFactorTest, OptimizationLMAndISAM2) {
   std::mt19937 rng(42);
   std::uniform_real_distribution<double> uni(-3.0, 3.0);
   std::normal_distribution<double> pnoise(0.0, 0.08);
@@ -155,7 +155,7 @@ TEST(EigenvalueBAFactorTest, OptimizationLMAndISAM2) {
   }
 
   for (int p = 0; p < 3; ++p) {
-    auto factor = EigenvalueBAFactor3D::Plane(10.0, /*project_psd=*/true);
+    auto factor = SmartGeometryFactor3D::Plane(10.0, /*project_psd=*/true);
     for (int k = 0; k < K; ++k) {
       for (int i = 0; i < 30; ++i) {
         Point3 pw(uni(rng), uni(rng), uni(rng));
